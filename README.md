@@ -35,6 +35,7 @@ Game bài Sâm Lốc online chơi theo phòng, 2–5 người. Mỗi người d�
 - **Phòng đang mở**: trang chủ liệt kê các phòng công khai đang có người, bấm "Vào chơi" hoặc "👀 Xem" không cần mã. Chủ phòng bật "Phòng riêng tư" để ẩn.
 - **Chat không đè bàn**: điện thoại hiện 2 dòng mới nhất ngay trên ô nhập, chạm để mở lịch sử; máy tính màn rộng có khung chat riêng bên phải bàn.
 - **Đổi bộ bài mới**: người chơi đề nghị, chủ phòng quyết (chủ phòng tự đổi được). Bộ bài mới đổi kiểu mặt sau và viền; 5 kiểu xoay vòng.
+- **Ván dàn bài thử Sâm** (v3.8, công khai): chủ phòng mở ⋯ Bàn chơi → chọn người báo Sâm và người bắt Sâm → Bật. Người báo nhận sảnh 7 lá + bộ ba K (hoặc sảnh 8 lá + đôi K); người bắt nhận sảnh cùng độ dài cao hơn 1 bậc + bộ ba A / đôi A nên chặn được mọi nước. Cả bàn được báo trong chat, thanh ván có 🧪, chỉ người được chọn mới báo Sâm được; ván không tính điểm, không vào thống kê. Tắt ở cùng chỗ (giữa các ván). Code: `src/games/sam/drill.js`.
 
 ## Tài khoản thành viên
 

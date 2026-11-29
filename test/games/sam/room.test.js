@@ -586,3 +586,91 @@ test('bộ bài: phòng lưu từ bản cũ được chuyển sang danh sách b�
   }
   room.close();
 });
+
+/* ---------------- ván dàn bài thử Sâm ---------------- */
+const R = require('../../../src/games/sam/rules');
+const { drillHands } = require('../../../src/games/sam/drill');
+
+// mọi bộ hợp lệ có thể đánh ra từ một tay bài (khi cầm cái)
+function allPlays(hand) {
+  const out = [];
+  for (let m = 1; m < 1 << hand.length; m++) {
+    const cs = hand.filter((_, k) => m & (1 << k));
+    const cb = R.classify(cs);
+    if (cb && cb.t !== 'pairs3') out.push({ cs, cb });
+  }
+  return out;
+}
+
+test('dàn bài: người báo có sảnh 7–8 lá + bộ K; người bắt chặn được MỌI nước của người báo', () => {
+  for (let run = 0; run < 300; run++) {
+    const n = 2 + (run % 4);
+    const hands = drillHands(n, 0, 1);
+    assert.ok(hands, 'chia được');
+    assert.strictEqual(hands.length, n);
+    assert.ok(hands.every(h => h.length === C.HAND));
+    assert.strictEqual(new Set(hands.flat()).size, n * C.HAND, 'không trùng lá');
+    const sam = hands[0], cat = hands[1];
+    const ks = sam.filter(c => R.P(c) === 10).length;
+    assert.ok(ks === 2 || ks === 3, 'có đôi/bộ ba K');
+    assert.ok(hands.every(h => !R.instantWin(h)), 'không ai ăn trắng');
+    const catPlays = allPlays(cat);
+    for (const { cb } of allPlays(sam)) {
+      assert.ok(catPlays.some(x => R.beats(x.cb, cb)), `người bắt không chặn được ${JSON.stringify(cb)}`);
+    }
+  }
+});
+
+test('dàn bài trong phòng: cả bàn được báo, báo Sâm rồi bị bắt, ván không tính điểm và không vào thống kê', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 2_000_000 });
+  const store = mkStore();
+  const room = new Room('DRIL', { store, send() {} });
+  const ps = ['Lực', 'Đạt', 'Minh'].map((nm, i) => { const p = room.addHuman('tok-drill-' + i, nm, '🙂'); room.connect(p.pid); return p; });
+  const act = (i, msg) => { const r = room.handle(ps[i].pid, msg); room.commit(); return r; };
+  assert.match(act(1, { a: 'drill', sam: 0, catch: 1 }).err, /chủ phòng/);
+  assert.match(act(0, { a: 'drill', sam: 1, catch: 1 }).err, /khác nhau/);
+  assert.deepStrictEqual(act(0, { a: 'drill', sam: 0, catch: 1 }), {});
+  assert.ok(room.chat.some(m => /dàn bài/.test(m.text)), 'thông báo cho cả bàn');
+  assert.deepStrictEqual(room.view(2).drill, { sam: 0, catch: 1 }, 'người thứ ba cũng thấy');
+  const before = room.players.map(p => p.score);
+  assert.deepStrictEqual(act(0, { a: 'start' }), {});
+  assert.ok(room.view(2).drillNow);
+  assert.strictEqual(room.phase, 'sam');
+  assert.match(act(1, { a: 'sam', yes: true }).err, /chỉ Lực báo Sâm/, 'người bắt không được báo Sâm');
+  assert.deepStrictEqual(act(0, { a: 'sam', yes: true }), {});
+  assert.strictEqual(room.g.samBy, 0);
+  // Lực đánh cả sảnh dài; Đạt chặn
+  const g = room.g, sam = g.hands[0];
+  const run = sam.filter(c => R.P(c) !== 10);
+  assert.deepStrictEqual(act(0, { a: 'play', cards: run, v: g.turnId }), {});
+  while (g.turn !== 1) act(g.turn, { a: 'pass', v: g.turnId });
+  const beat = room.findBeat(g, 1);
+  assert.ok(beat, 'Đạt có bài chặn');
+  assert.deepStrictEqual(act(1, { a: 'play', cards: beat, v: g.turnId }), {});
+  assert.strictEqual(room.result.type, 'chan', 'Đạt bắt Sâm');
+  assert.match(room.result.title, /dàn bài/);
+  assert.deepStrictEqual(room.players.map(p => p.score), before, 'không tính điểm');
+  assert.ok(Object.values(room.rstats).every(s => !s.games), 'không vào thống kê bàn');
+  assert.strictEqual(Object.values(store.games)[0].end.result.drill, true);
+  // đang chơi không bật/tắt được; hết ván tắt được
+  t.mock.timers.tick(C.REVEAL_MS + 10);
+  assert.deepStrictEqual(act(0, { a: 'drill', off: true }), {});
+  assert.strictEqual(room.view(0).drill, null);
+  room.close();
+});
+
+test('dàn bài: máy được chọn báo Sâm thì báo, máy được chọn bắt thì chặn', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 3_000_000 });
+  const room = new Room('DRB', { store: mkStore(), send() {} });
+  const h = room.addHuman('tok-drill-host', 'Chủ', '🙂'); room.connect(h.pid);
+  room.handle(h.pid, { a: 'addBot' }); room.handle(h.pid, { a: 'addBot' });
+  room.handle(h.pid, { a: 'settings', settings: { botLevel: 'amateur' } });
+  assert.deepStrictEqual(room.handle(h.pid, { a: 'drill', sam: 1, catch: 2 }), {});
+  room.handle(h.pid, { a: 'start' });
+  room.handle(h.pid, { a: 'sam', yes: false });
+  for (let k = 0; k < 40 && room.phase !== 'reveal' && room.phase !== 'over'; k++) t.mock.timers.tick(5000);
+  assert.strictEqual(room.g.samBy, 1, 'máy 1 báo Sâm');
+  assert.strictEqual(room.result.type, 'chan');
+  assert.strictEqual(room.result.winner, 2, 'máy 2 bắt Sâm');
+  room.close();
+});
