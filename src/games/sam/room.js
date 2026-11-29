@@ -9,6 +9,7 @@ const AI = require('./ai');
 const AIP = require('./aipro');
 const BC = require('../../platform/bots/personas');
 const News = require('../../platform/news');
+const { drillHands } = require('./drill');
 
 // [tên, avatar, giọng] — lấy từ hồ sơ nhân vật (src/platform/bots/personas.js)
 const BOTS = BC.BOT_LIST;
@@ -93,6 +94,7 @@ class Room {
     this.botUsed = {};             // tên máy -> câu soạn sẵn đã nói ở bàn này (không nói lại)
     this.newsUsed = [];            // tin thời sự đã nhắc ở bàn này
     this.deckReq = null;           // đề nghị đổi bộ bài đang chờ: {from, at} (pid)
+    this.drill = null;             // ván dàn bài thử Sâm (công khai, không tính điểm): {sam: pid, catch: pid}
     // tạm thời (không lưu)
     this.lastChatAt = new Map();
     this.lastDeckReq = new Map();
@@ -512,7 +514,12 @@ class Room {
     this.applySwapPlan();
     const n = this.players.length;
     let hands;
-    if (this.deps.deal) hands = this.deps.deal(n);   // dùng cho test
+    // ván dàn bài thử Sâm: chỉ khi cả hai người được chọn còn ngồi trong bàn
+    const ds = this.drill ? this.idxOf(this.drill.sam) : -1, dc = this.drill ? this.idxOf(this.drill.catch) : -1;
+    const drill = ds >= 0 && dc >= 0 && ds !== dc ? { sam: ds, catch: dc } : null;
+    if (drill) hands = drillHands(n, ds, dc);
+    if (hands) { /* đã chia theo dàn bài */ }
+    else if (this.deps.deal) hands = this.deps.deal(n);   // dùng cho test
     else {
       const deck = Array.from({ length: 52 }, (_, i) => i);
       for (let i = 51; i > 0; i--) { const j = crypto.randomInt(i + 1); [deck[i], deck[j]] = [deck[j], deck[i]]; }
@@ -532,7 +539,9 @@ class Room {
       samAns: this.players.map(() => null),
       chain: null, ledger: [], timer: null, pause: null, pauseUsed: 0, wait: null, reveal: null,
       roster: this.players.map(p => ({ pid: p.pid, name: p.name, av: p.av, bot: p.bot, gender: p.gender || 'nam' })),
+      drill: drill && hands ? drill : null,
     };
+    if (this.g.drill) this.sysChat(`🧪 Ván dàn bài thử Sâm: ${this.players[drill.sam].name} được bài báo Sâm, ${this.players[drill.catch].name} được bài bắt Sâm. Ván này không tính điểm.`);
     this.players.forEach(p => { if (!p.bot) p.auto = false; });
     this.result = null;
     this.gameStart = {
@@ -565,6 +574,7 @@ class Room {
       if (!p.bot) return;
       let want = false;
       try { want = AIP.wantSam(g.hands[i], n, this.settings.botLevel).yes; } catch (e) { want = false; }
+      if (g.drill) want = g.drill.sam === i;   // ván dàn bài: chỉ người được chọn báo Sâm (máy đó luôn báo)
       if (!want) { g.samAns[i] = false; return; }
       clearTimeout(this.botSamT);
       this.botSamT = setTimeout(() => {
@@ -622,6 +632,11 @@ class Room {
       // mức Pro (và khi máy đang báo Sâm): tính xác suất; mức Amateur: lối đánh thường, đôi khi sai
       s = this.settings.botLevel !== 'amateur' || g.samBy === i ? AIP.decide(g, i, { budgetMs: C.BOT_THINK_MS }) : AIP.amateur(g, i);
     } catch (e) { this.deps.log && this.deps.log('ai error', e); s = AI.suggest(g, i); }
+    // ván dàn bài: máy được chọn bắt Sâm thì luôn chặn bài của người báo Sâm
+    if (g.drill && g.drill.catch === i && g.samBy !== null && g.table && g.table.by === g.samBy) {
+      const beat = this.findBeat(g, i);
+      if (beat) s = { cards: beat };
+    }
     if (s.cards) {
       const cb = R.checkPlay(g, i, s.cards);
       if (typeof cb === 'object') return this.doPlay(i, s.cards, cb, true);
@@ -632,6 +647,17 @@ class Room {
       const cb = R.checkPlay(g, i, [c]);
       if (typeof cb === 'object') return this.doPlay(i, [c], cb, true);
     }
+  }
+
+  /** Tìm một bộ trên tay ghế i chặn được bài đang trên bàn (cùng số lá). null nếu không có. */
+  findBeat(g, i) {
+    const hand = g.hands[i], k = g.table.cards.length;
+    const pick = (start, acc) => {
+      if (acc.length === k) return typeof R.checkPlay(g, i, acc) === 'object' ? acc.slice() : null;
+      for (let j = start; j < hand.length; j++) { acc.push(hand[j]); const r = pick(j + 1, acc); acc.pop(); if (r) return r; }
+      return null;
+    };
+    return k <= hand.length ? pick(0, []) : null;
   }
 
   doPlay(i, cards, cb, auto = false) {
@@ -725,19 +751,21 @@ class Room {
     clearTimeout(this.timer);
     clearTimeout(this.pauseTimer);
     this.settleChain();
-    const end = S.endEntries(res, g, this.settings.points);
-    const entries = g.ledger.concat(end);
-    const d = S.deltasOf(entries, n);
-    this.players.forEach((p, i) => { p.score += d[i]; p.lose = i === res.winner ? 0 : (p.lose || 0) + 1; });
-    this.recordStats(res, g, entries, d);
+    // ván dàn bài thử Sâm: không tính điểm, không vào thống kê, không tính chuỗi thua
+    const entries = g.drill ? [] : g.ledger.concat(S.endEntries(res, g, this.settings.points));
+    const d = g.drill ? Array(n).fill(0) : S.deltasOf(entries, n);
+    if (!g.drill) {
+      this.players.forEach((p, i) => { p.score += d[i]; p.lose = i === res.winner ? 0 : (p.lose || 0) + 1; });
+      this.recordStats(res, g, entries, d);
+    }
     this.botsAfterGame(res, d);
     const wn = this.players[res.winner].name;
-    const title = {
+    const title = (g.drill ? '🧪 ' : '') + {
       thuong: `${wn} về nhất!`,
       sam: `${wn} báo Sâm thành công!`,
       chan: `${wn} bắt Sâm của ${g.samBy !== null ? this.players[g.samBy].name : ''}!`,
       trang: `${wn} ăn trắng — ${res.label}!`,
-    }[res.type];
+    }[res.type] + (g.drill ? ' (ván dàn bài, không tính điểm)' : '');
     const last = g.trick.length ? g.trick[g.trick.length - 1] : null;
     this.result = {
       gameId: g.id, type: res.type, title, winner: res.winner, samBy: g.samBy, label: res.label,
@@ -765,7 +793,7 @@ class Room {
 
   publicResult() {
     const r = this.result;
-    return { type: r.type, title: r.title, winner: r.winner, samBy: r.samBy, entries: r.entries, rows: r.rows, lastCards: r.lastCards, lastLabel: r.lastLabel };
+    return { type: r.type, title: r.title, winner: r.winner, samBy: r.samBy, entries: r.entries, rows: r.rows, lastCards: r.lastCards, lastLabel: r.lastLabel, drill: !!(this.g && this.g.drill) };
   }
 
   toResult() {
@@ -1018,6 +1046,20 @@ class Room {
         if (!this.settings.botChat) this.botQ = [];
         return {};
       }
+      // Ván dàn bài thử Sâm: chủ phòng chọn ai nhận bài báo Sâm, ai nhận bài bắt Sâm. Cả bàn được báo; ván không tính điểm.
+      case 'drill': {
+        if (!isHost) return { err: 'Chỉ chủ phòng mới bật được ván dàn bài' };
+        if (!idle) return { err: 'Bật/tắt ván dàn bài giữa các ván' };
+        if (msg.off) {
+          if (this.drill) { this.drill = null; this.sysChat('🧪 Chủ phòng đã tắt ván dàn bài — các ván sau chia bài ngẫu nhiên, tính điểm bình thường'); }
+          return {};
+        }
+        const a = this.players[msg.sam | 0], c = this.players[msg.catch | 0];
+        if (!a || !c || (msg.sam | 0) === (msg.catch | 0)) return { err: 'Chọn hai người khác nhau' };
+        this.drill = { sam: a.pid, catch: c.pid };
+        this.sysChat(`🧪 Chủ phòng bật ván dàn bài thử Sâm: ${a.name} sẽ được bài báo Sâm (sảnh dài + bộ K), ${c.name} được bài bắt Sâm. Các ván này không tính điểm cho tới khi tắt.`);
+        return {};
+      }
       case 'transferHost': {
         const k = msg.idx | 0, t = this.players[k];
         if (!isHost || !t || t.bot || k === i) return { err: 'Không chuyển được quyền chủ phòng' };
@@ -1052,6 +1094,7 @@ class Room {
       case 'sam':
         if (paused) return { err: 'Ván đang tạm dừng' };
         if (this.phase !== 'sam' || g.samAns[i] !== null) return { err: 'Hết lượt báo Sâm' };
+        if (msg.yes && g.drill && g.drill.sam !== i) return { err: `Ván dàn bài: chỉ ${this.players[g.drill.sam].name} báo Sâm` };
         if (msg.yes) this.samDeclare(i);
         else {
           g.samAns[i] = false;
@@ -1142,7 +1185,7 @@ class Room {
     return {
       v: 2, game: 'sam', code: this.code, created: this.created, touched: this.touched, settings: this.settings,
       players: this.players.map(p => ({ pid: p.pid, tokenHash: p.tokenHash, name: p.name, av: p.av, gender: p.gender || 'nam', member: !!p.member, bot: p.bot, auto: p.auto, score: p.score, lose: p.lose || 0 })),
-      chat: this.chat, chatSeq: this.chatSeq, spectators: this.spectators, deck: this.deck, swap: this.swap, swapPlan: this.swapPlan, deckReq: this.deckReq, rstats: this.rstats, botUsed: this.botUsed, newsUsed: this.newsUsed, newsCats: this.newsCats || [],
+      chat: this.chat, chatSeq: this.chatSeq, spectators: this.spectators, deck: this.deck, swap: this.swap, swapPlan: this.swapPlan, deckReq: this.deckReq, drill: this.drill, rstats: this.rstats, botUsed: this.botUsed, newsUsed: this.newsUsed, newsCats: this.newsCats || [],
       hostPid: this.hostPid, phase: this.phase, g: gs, result: this.result, log: this.log,
       lastWinnerPid: this.lastWinnerPid, gameNo: this.gameNo, hostLog: this.hostLog,
     };
@@ -1155,7 +1198,7 @@ class Room {
       players: s.players, hostPid: s.hostPid, phase: s.phase, g: s.g, result: s.result, log: s.log || '',
       lastWinnerPid: s.lastWinnerPid, gameNo: s.gameNo || 0, hostLog: s.hostLog || [],
       chat: s.chat || [], chatSeq: s.chatSeq || 0, spectators: s.spectators || [], deck: migrateDeck(s.deck),
-      swap: s.swap || null, swapPlan: s.swapPlan || null, deckReq: s.deckReq || null, rstats: s.rstats || {},
+      swap: s.swap || null, swapPlan: s.swapPlan || null, deckReq: s.deckReq || null, drill: s.drill || null, rstats: s.rstats || {},
       botUsed: s.botUsed || {}, newsUsed: s.newsUsed || [], newsCats: s.newsCats || [],
     });
     r.spectators.forEach(x => r.offlineSince.set(x.pid, r.now()));
@@ -1224,6 +1267,9 @@ class Room {
       swapPlan: this.swapPlan ? { a: this.idxOf(this.swapPlan.a), b: this.idxOf(this.swapPlan.b) } : null,
       rstats: this.players.map(p => this.rstats[p.pid] || null),
       deckReq: this.deckReq ? { from: this.idxOf(this.deckReq.from), at: this.deckReq.at } : null,
+      // công khai cho cả bàn: đang bật ván dàn bài (ai báo, ai bắt) và ván hiện tại có phải ván dàn bài không
+      drill: this.drill ? { sam: this.idxOf(this.drill.sam), catch: this.idxOf(this.drill.catch) } : null,
+      drillNow: !!(g && g.drill),
       hand: !spec && inGame && g ? g.hands[i] : [],
       turn: this.phase === 'play' && g ? g.turn : -1,
       turnId: g ? g.turnId : 0,
