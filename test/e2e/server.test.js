@@ -427,7 +427,7 @@ test('phòng tạo ra mà không ai kết nối thì bị dọn (F-06)', async (
   const tok = 'orphan-token-' + Date.now();
   const c = await api({ a: 'create', token: tok, name: 'Bỏ' });
   assert.ok(c.code);
-  await sleep(4500);
+  await sleep(5600);   // phòng bị dọn sau 3s, vòng dọn chạy mỗi 2s → chậm nhất ~5s
   const r = await api({ a: 'join', token: 'orphan-other-' + Date.now(), name: 'Khác', room: c.code });
   assert.match(r.err || '', /Không tìm thấy/);
 });
