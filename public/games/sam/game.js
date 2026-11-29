@@ -123,9 +123,6 @@ function renderLobby() {
   });
   $('lbRules').textContent = '';
   $('lbRules').append(...rulesSummary(S.settings));
-  if (S.drill && S.players[S.drill.sam] && S.players[S.drill.catch]) {
-    $('lbRules').append(h('div', 'drill-note', `🧪 Ván dàn bài thử Sâm: ${S.players[S.drill.sam].name} báo, ${S.players[S.drill.catch].name} bắt — không tính điểm`));
-  }
   (S.spectators || []).forEach(sp => {
     const it = h('div', 'pitem');
     const pa = h('div', 'pa', sp.av); pa.append(h('i', 'dot ' + (sp.online ? 'on' : '')));
@@ -279,7 +276,7 @@ function activeTaunts() {
 
 function renderGame() {
   $('gCode').textContent = S.code;
-  $('gNo').textContent = S.gameNo ? 'Ván ' + S.gameNo + (S.drillNow ? ' · 🧪' : '') : '';
+  $('gNo').textContent = S.gameNo ? 'Ván ' + S.gameNo : '';
   const isHost = S.you === S.host;
   const canPause = isHost && (S.phase === 'sam' || S.phase === 'play');
   $('btPause').classList.toggle('hide', !canPause);
@@ -753,7 +750,6 @@ function renderHostSheet() {
     }
   }
   b.append(dk);
-  b.append(drillPanel(isHost));
   // xin đổi chỗ giải đen
   if (!isSpec()) { const sw0 = h('button', 'btn'); setupSwapButton(sw0); if (!sw0.hidden) b.append(sw0); }
   if (!isHost) {
@@ -806,46 +802,6 @@ function renderHostSheet() {
     });
     b.append(hl);
   }
-}
-// Ván dàn bài thử Sâm (công khai): chủ phòng chọn ai được bài báo Sâm, ai được bài bắt Sâm; cả bàn thấy; không tính điểm
-function drillPanel(isHost) {
-  const box = h('div', 'card-panel form');
-  const on = S.drill && S.players[S.drill.sam] && S.players[S.drill.catch];
-  const top = h('div', 'frow'); const tl = h('div', '');
-  tl.append(h('b', '', '🧪 Ván dàn bài thử Sâm'),
-    h('small', '', on ? `Đang bật: ${S.players[S.drill.sam].name} được bài báo Sâm, ${S.players[S.drill.catch].name} được bài bắt Sâm. Không tính điểm.`
-      : 'Chia sẵn: một người sảnh 7–8 lá + bộ K để báo Sâm, một người sảnh cao hơn + bộ A để bắt. Cả bàn được báo, ván không tính điểm.'));
-  top.append(tl); box.append(top);
-  if (!isHost) return box;
-  const idle = S.phase === 'lobby' || S.phase === 'over';
-  const sel = (label, def) => {
-    const r = h('div', 'frow'); r.append(h('b', '', label));
-    const s = document.createElement('select'); s.className = 'cb-in';
-    S.players.forEach((p, i) => { const o = document.createElement('option'); o.value = i; o.textContent = p.name + (p.bot ? ' (máy)' : ''); s.append(o); });
-    s.value = String(def); s.disabled = !idle;
-    r.append(s); box.append(r); return s;
-  };
-  const sSam = sel('Báo Sâm', on ? S.drill.sam : S.you);
-  const sCat = sel('Bắt Sâm', on ? S.drill.catch : (S.you === 0 ? 1 : 0));
-  const row = h('div', 'row');
-  const go = h('button', 'btn gold', on ? 'Đổi người' : 'Bật dàn bài');
-  go.disabled = !idle || S.players.length < 2;
-  go.onclick = async () => {
-    if (sSam.value === sCat.value) return toast('Chọn hai người khác nhau');
-    const r = await act('drill', { sam: +sSam.value, catch: +sCat.value });
-    if (r.err) return toast(r.err);
-    toast('Đã bật ván dàn bài từ ván sau'); renderHostSheet();
-  };
-  row.append(go);
-  if (on) {
-    const off = h('button', 'btn', 'Tắt');
-    off.disabled = !idle;
-    off.onclick = async () => { const r = await act('drill', { off: true }); if (r.err) return toast(r.err); toast('Đã tắt ván dàn bài'); renderHostSheet(); };
-    row.append(off);
-  }
-  box.append(row);
-  if (!idle) box.append(h('small', 'muted', 'Bật/tắt được giữa các ván.'));
-  return box;
 }
 function peopleList(isHost) {
   const pl = h('div', 'card-panel');
