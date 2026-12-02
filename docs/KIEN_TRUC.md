@@ -26,6 +26,9 @@ src/
       rules.js scoring.js     luật bài, tính tiền
       ai.js aipro.js          máy Amateur / Pro, báo Sâm
       room.js                 phòng & ván (state machine), chat máy, voice, đổi chỗ, bộ bài
+    cotuong/                  ── CỜ TƯỚNG / CỜ ÚP ── (đang làm, chưa đăng ký)
+      engine.js               luật thuần: thế cờ, sinh nước, chiếu, băm thế cờ (Zobrist), perft
+      notation.js             ký hiệu nước đi kiểu Việt ("Pháo 2 bình 5")
     masoi/                    ── GAME MA SÓI ── (kế thừa platform/room-base.js)
       roles.js                vai & chia vai theo số người
       room.js                 đêm → Phù thủy → sáng → thảo luận → bỏ phiếu → treo cổ; kênh chat all/wolf/ghost
@@ -107,7 +110,8 @@ Cài đặt tạo phòng lần trước nhớ theo game (`sam_room_defaults`, `<
 - ~~Trang chủ: chọn game khi tạo phòng; danh sách phòng hiện tên game.~~ (xong ở v3.3)
 - ~~Form tạo phòng: phần chung + khối cài đặt riêng của game.~~ (xong ở v3.9)
 - ~~Thống kê & lịch sử: cột `game` trong bảng `games`, mỗi game tự tóm tắt / thống kê / xem lại.~~ (xong ở v3.9)
-- Cờ tướng và Cờ úp: engine (v3.10), phòng + bàn cờ (v3.11), máy (v3.12), Cờ úp (v3.13).
+- ~~Cờ tướng: engine luật + ký hiệu nước đi (`src/games/cotuong/engine.js`, `notation.js`).~~ (xong ở v3.10, chưa đăng ký game)
+- Cờ tướng và Cờ úp: phòng + bàn cờ (v3.11), máy (v3.12), Cờ úp (v3.13).
 - Chuyển `games/sam/room.js` sang kế thừa `src/platform/room-base.js` như Ma Sói (hiện Sâm vẫn tự chứa phần chung).
 - `style.css`: tách phần bàn/lá bài sang `public/games/sam/game.css`.
 - Lưu ván Ma Sói (đã có đường lưu qua `this.pending`, Ma Sói chưa dùng).
