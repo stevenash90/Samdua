@@ -1,0 +1,92 @@
+/* Cờ tướng — giao diện. Ưu tiên điện thoại dọc: bàn vừa bề ngang 360 px. */
+.gtile.cotuong{background:radial-gradient(120% 90% at 100% 0,#ffd9a855,transparent 60%),linear-gradient(160deg,#c9823f,#7a3f16);color:#fff4e4;border-color:#ffd9a877}
+
+#sCotuong,#sCtReplay{background:radial-gradient(90% 60% at 50% 0%,#3a2312 0%,#1c120a 50%,#0b0704 100%);display:none;flex-direction:column}
+#sCotuong.on,#sCtReplay.on{display:flex}
+.ct-scroll{flex:1;overflow:auto;padding:0 10px 10px;max-width:560px;width:100%;margin:0 auto}
+.ct-glyph-bt{font-weight:800;font-size:17px}
+.ct-chat{max-width:560px;width:100%;align-self:center}
+
+/* phòng chờ */
+.ct-lobby{display:flex;flex-direction:column;gap:12px;padding-top:6px}
+.ct-lobby[hidden],.ct-game[hidden]{display:none}
+.ct-seats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ct-seat{display:flex;flex-direction:column;align-items:center;gap:4px;padding:14px 8px;border-radius:16px;background:#ffffff0d;border:1.5px solid #ffffff1a;text-align:center;min-width:0}
+.ct-seat.me{border-color:#f3c45a88}
+.ct-seat.empty{border-style:dashed;opacity:.7}
+.ct-seat .ct-av{font-size:34px;line-height:1}
+.ct-seat b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct-seat small{color:var(--mute);font-size:12px;min-height:15px}
+
+/* bàn cờ */
+.ct-game{display:flex;flex-direction:column;gap:6px}
+.ct-board{width:100%;max-width:520px;margin:0 auto}
+.ct-svg{display:block;width:100%;height:auto;touch-action:manipulation}
+.ct-wood{fill:#e9c58a;stroke:#7a4a1c;stroke-width:3}
+.ct-line{stroke:#6b3f16;stroke-width:1.2}
+.ct-river{fill:#7a4a1c;font-size:17px;text-anchor:middle;font-family:"Noto Serif TC","Songti SC","SimSun",serif;opacity:.75;letter-spacing:2px}
+.ct-last{fill:#3fcf8733;stroke:#2c9e64;stroke-width:1.5;stroke-dasharray:4 3}
+.ct-disc{fill:#fbecd0;stroke:#5a3412;stroke-width:1.5;filter:drop-shadow(0 2px 1.5px #0007)}
+.ct-ring{fill:none;stroke-width:1.2}
+.ct-pc.red .ct-ring,.ct-pc.red .ct-glyph{stroke:#b3141f;fill:#b3141f}
+.ct-pc.blk .ct-ring,.ct-pc.blk .ct-glyph{stroke:#1d1d1d;fill:#1d1d1d}
+.ct-pc .ct-ring{fill:none!important}
+.ct-glyph{text-anchor:middle;font-size:14px;font-weight:800;stroke-width:0!important;font-family:"Be Vietnam Pro",system-ui,sans-serif}
+.ct-glyph.han{font-size:19px;font-weight:700;font-family:"Noto Serif TC","Songti SC","STSong","SimSun","PMingLiU",serif}
+.ct-pc.down .ct-disc{fill:#8a5a2b}
+.ct-pc.down .ct-glyph{fill:#f3d9a8!important}
+.ct-pc.sel .ct-disc{fill:#fff6c9;stroke:#f3a72a;stroke-width:3}
+.ct-pc.target .ct-disc{stroke:#2c9e64;stroke-width:3}
+.ct-pc.check .ct-disc{stroke:#ff2d3c;stroke-width:3.5;animation:ctCheck .7s infinite alternate}
+@keyframes ctCheck{from{filter:drop-shadow(0 0 0 #ff2d3c00)}to{filter:drop-shadow(0 0 8px #ff2d3c)}}
+.ct-dot{fill:#2c9e64;opacity:.85;pointer-events:none}
+body.reduce .ct-pc.check .ct-disc{animation:none}
+
+/* người chơi + đồng hồ */
+.ct-player{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:14px;background:#ffffff0b;border:1.5px solid #ffffff14;min-height:48px}
+.ct-player.turn{border-color:#f3c45a99;background:#f3c45a14}
+.ct-player .who{display:flex;align-items:center;gap:8px;min-width:0;flex:0 1 auto}
+.ct-player .ct-av{font-size:24px;line-height:1}
+.ct-player .ct-nm{display:flex;flex-direction:column;min-width:0}
+.ct-player .ct-nm b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px}
+.ct-player .ct-nm small{white-space:nowrap}
+.ct-player .ct-nm small{font-size:11.5px;color:var(--mute)}
+.ct-player.red .ct-nm small::before{content:"● ";color:#e0414e}
+.ct-player.blk .ct-nm small::before{content:"● ";color:#cfcfcf}
+.ct-player .caps{flex:1;display:flex;flex-wrap:wrap;gap:2px;min-width:0;justify-content:flex-end}
+.ct-player .cap{width:19px;height:19px;border-radius:50%;background:#fbecd0;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;line-height:1;font-family:"Noto Serif TC","Songti SC","SimSun","Be Vietnam Pro",serif}
+.ct-player .cap.red{color:#b3141f;box-shadow:inset 0 0 0 1px #b3141f}
+.ct-player .cap.blk{color:#1d1d1d;box-shadow:inset 0 0 0 1px #1d1d1d}
+.ct-player .clk{font-variant-numeric:tabular-nums;font-weight:800;font-size:18px;padding:4px 9px;border-radius:10px;background:#00000055;min-width:64px;text-align:center;flex:0 0 auto}
+.ct-player .clk.run{background:#f3c45a;color:#2c1d00}
+.ct-player .clk.low{background:#e0414e;color:#fff}
+.ct-player .clk.first{font-size:12px;background:#ffffff1f;color:var(--cream)}
+
+/* trạng thái, lời xin, kết quả */
+.ct-status{display:flex;flex-direction:column;gap:6px}
+.ct-line1{text-align:center;font-weight:700;color:var(--mute);font-size:14px}
+.ct-line1.mine{color:var(--gold)}
+.ct-warn{padding:8px 12px;border-radius:12px;background:#e0414e22;border:1px solid #e0414e66;font-size:13px;text-align:center}
+.ct-offer,.ct-away{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:#ffffff12;border:1px solid #ffffff22;font-size:13.5px}
+.ct-offer span,.ct-away span{flex:1}
+.ct-away button[hidden]{display:none}
+.ct-result{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:16px;text-align:center;background:#ffffff10;border:1.5px solid #ffffff22}
+.ct-result b{font-size:20px}
+.ct-result small{color:var(--mute)}
+.ct-result.win{border-color:#3fcf8799;background:#3fcf871c}
+.ct-result.loss{border-color:#e0414e88;background:#e0414e18}
+.ct-result.draw{border-color:#f3c45a77}
+
+/* danh sách nước đi */
+.ct-moves{max-height:132px;overflow:auto;padding:6px 10px;border-radius:12px;background:#00000033;font-size:13px}
+.ct-movelist{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr;gap:2px}
+.ct-movelist li{display:grid;grid-template-columns:30px 1fr 1fr;gap:6px}
+.ct-movelist .n{color:var(--mute);text-align:right}
+.ct-movelist .mv.red{color:#ff9a9a}
+.ct-movelist .mv.cur{font-weight:800;text-decoration:underline}
+@media (min-width:600px){.ct-moves{max-height:200px}}
+
+.ct-menu{display:flex;flex-direction:column;gap:10px}
+.ct-rp-head{margin:6px 0}
+.ct-rp-info{text-align:center;font-weight:700;margin:6px 0}
+.ct-rp-ctl{display:flex;justify-content:center;gap:10px;margin-bottom:8px}

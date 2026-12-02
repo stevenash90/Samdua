@@ -10,8 +10,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=3.10.0">
-<link rel="stylesheet" href="/games/masoi/game.css?v=3.10.0">
+<link rel="stylesheet" href="/style.css?v=3.11.0">
+<link rel="stylesheet" href="/games/masoi/game.css?v=3.11.0">
+<link rel="stylesheet" href="/games/cotuong/game.css?v=3.11.0">
 </head>
 <body>
 
@@ -23,7 +24,7 @@
     <div class="brand">
       <div class="logo">🍍</div>
       <h1>Sâm Dứa</h1>
-      <p class="tag">Sâm Lốc · Ma Sói · chơi online cùng hội bạn</p>
+      <p class="tag">Sâm Lốc · Ma Sói · Cờ tướng · chơi online cùng hội bạn</p>
     </div>
     <div class="card-panel me-panel" id="mePanel">
       <button class="me-sum" id="meSum" type="button" aria-expanded="false" aria-controls="meEdit">
@@ -77,6 +78,13 @@
       <div class="frow"><div><b>Máy nói chuyện</b><small>Máy tố, cãi, nhận Tiên tri trên chat</small></div><label class="sw"><input type="checkbox" id="fMsBotChat" checked><i></i></label></div>
       <div class="frow"><div><b>Phòng riêng tư</b><small>Không hiện trong "Phòng đang mở"</small></div><label class="sw"><input type="checkbox" id="fMsPrivate"><i></i></label></div>
       <div class="frow"><div><b>5–12 người</b><small>Thiếu người thì thêm máy. Vai tự chia theo số người: Sói, Tiên tri, Bảo vệ, Phù thủy (≥7), Thợ săn (≥8), Dân làng</small></div></div>
+    </div>
+    <div class="card-panel form" id="ctForm" hidden>
+      <div class="frow"><div><b>Thời gian mỗi bên</b></div><div class="seg" id="fCtBase" data-v="600000"><button data-v="300000">5p</button><button data-v="600000">10p</button><button data-v="900000">15p</button><button data-v="1800000">30p</button></div></div>
+      <div class="frow"><div><b>Cộng giờ mỗi nước</b><small>Nước đầu của mỗi bên không tính giờ</small></div><div class="seg" id="fCtInc" data-v="5000"><button data-v="0">0s</button><button data-v="3000">3s</button><button data-v="5000">5s</button><button data-v="10000">10s</button></div></div>
+      <div class="frow"><div><b>Cho xin đi lại</b><small>Đối thủ đồng ý mới được, tối đa 3 lần mỗi ván</small></div><label class="sw"><input type="checkbox" id="fCtUndo" checked><i></i></label></div>
+      <div class="frow"><div><b>Phòng riêng tư</b><small>Không hiện trong "Phòng đang mở"</small></div><label class="sw"><input type="checkbox" id="fCtPrivate"><i></i></label></div>
+      <div class="frow"><div><b>2 người</b><small>Màu quân bốc ngẫu nhiên, ván sau đổi màu. Rời phòng giữa ván là thua</small></div></div>
     </div>
     <div class="card-panel form" id="roomForm">
       <div class="frow"><div><b>Gợi ý AI</b><small>Người chơi bấm 💡 để được gợi ý nước đi</small></div><label class="sw"><input type="checkbox" id="fAi" checked><i></i></label></div>
@@ -163,6 +171,43 @@
   </div>
   <div class="chatbox lobby ms-chat" data-chat></div>
   <div class="ms-roles" id="msRoles"></div>
+</section>
+
+<!-- ============ CỜ TƯỚNG ============ -->
+<section class="screen" id="sCotuong">
+  <header class="bar"><button class="icon" id="btCtLeave">←</button><h2 id="ctTitle">Cờ tướng</h2><button class="icon ct-glyph-bt" id="btCtGlyph" title="Đổi chữ Hán / chữ Việt">漢</button><button class="icon" id="btCtMenu" title="Thao tác">⋯</button></header>
+  <div class="ct-scroll">
+    <div class="ct-lobby" id="ctLobby"></div>
+    <div class="ct-game" id="ctGame" hidden>
+      <div class="ct-player" id="ctTop"></div>
+      <div class="ct-board" id="ctBoard"></div>
+      <div class="ct-player" id="ctBottom"></div>
+      <div class="ct-status" id="ctStatus"></div>
+      <div class="ct-moves" id="ctMoves"></div>
+    </div>
+  </div>
+  <div class="chatbox lobby ct-chat" data-chat></div>
+  <div class="sheet" id="ctMenu">
+    <div class="sheet-body">
+      <div class="sheet-head"><h2>Thao tác</h2><button class="icon" id="btCloseCtMenu">✕</button></div>
+      <div class="ct-menu" id="ctMenuBody"></div>
+    </div>
+  </div>
+</section>
+<section class="screen" id="sCtReplay">
+  <header class="bar"><button class="icon" id="ctRpBack">←</button><h2 id="ctRpTitle">Xem lại</h2><span></span></header>
+  <div class="ct-scroll">
+    <p class="muted center ct-rp-head" id="ctRpHead"></p>
+    <div class="ct-board" id="ctRpBoard"></div>
+    <div class="ct-rp-info" id="ctRpInfo"></div>
+    <div class="rp-ctl ct-rp-ctl">
+      <button class="icon" id="ctRpFirst" title="Về đầu">⏮</button>
+      <button class="icon" id="ctRpPrev" title="Lùi một nước">‹</button>
+      <button class="icon" id="ctRpNext" title="Tới một nước">›</button>
+      <button class="icon" id="ctRpLast" title="Về cuối">⏭</button>
+    </div>
+    <div class="ct-moves" id="ctRpMoves"></div>
+  </div>
 </section>
 
 <section class="screen" id="sReplay">
@@ -297,11 +342,12 @@
 <div class="confirm" id="confirm"><div class="panel"><p id="confirmText"></p><div class="row"><button class="btn" id="confirmNo">Huỷ</button><button class="btn gold" id="confirmYes">Đồng ý</button></div></div></div>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="/core/audio.js?v=3.10.0"></script>
-<script src="/core/voice.js?v=3.10.0"></script>
-<script src="/core/app.js?v=3.10.0"></script>
-<script src="/games/sam/game.js?v=3.10.0"></script>
-<script src="/games/masoi/game.js?v=3.10.0"></script>
-<script src="/core/boot.js?v=3.10.0"></script>
+<script src="/core/audio.js?v=3.11.0"></script>
+<script src="/core/voice.js?v=3.11.0"></script>
+<script src="/core/app.js?v=3.11.0"></script>
+<script src="/games/sam/game.js?v=3.11.0"></script>
+<script src="/games/masoi/game.js?v=3.11.0"></script>
+<script src="/games/cotuong/game.js?v=3.11.0"></script>
+<script src="/core/boot.js?v=3.11.0"></script>
 </body>
 </html>
