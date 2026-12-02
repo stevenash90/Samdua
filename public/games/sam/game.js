@@ -143,7 +143,7 @@ function onState(s, evs, first) {
   }
   if (!prev || prev.turnId !== S.turnId) { sugCards = null; sugReason = ''; }
   timerBase = S.timer ? { at: performance.now(), left: S.timer.left, total: S.timer.total || 1, frozen: !!S.timer.frozen } : { at: 0, left: 0, total: 1, frozen: true };
-  const away = ['sHistory', 'sStats', 'sReplay', 'sRules'].includes(current) || (current === 'sCreate' && editMode);
+  const away = ['sHistory', 'sStats', 'sReplay', 'sRules', 'sCtReplay'].includes(current) || (current === 'sCreate' && editMode);
   if (!away) showRoomScreen();
   if (!first) handleEvents(evs);
   document.body.dataset.deck = S.deck ? S.deck.style : 0;

@@ -12,6 +12,7 @@ const PC = require('../platform/config');
 const GAMES = {
   sam: require('./sam'),
   masoi: require('./masoi'),
+  cotuong: require('./cotuong'),
 };
 
 function has(id) { return typeof id === 'string' && Object.prototype.hasOwnProperty.call(GAMES, id); }

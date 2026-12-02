@@ -26,7 +26,7 @@ const MS = (() => {
 
   function onState(s, evs, first) {
     S = s;
-    const away = ['sHistory', 'sStats', 'sReplay', 'sRules'].includes(current);
+    const away = ['sHistory', 'sStats', 'sReplay', 'sRules', 'sCtReplay'].includes(current);
     if (!away) show('sMasoi');
     const g = S.g;
     base = g && g.timer ? { at: performance.now(), left: g.timer.left, total: g.timer.total || 1 } : { at: 0, left: 0, total: 1 };
