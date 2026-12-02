@@ -9,6 +9,8 @@
 //   turn   'r' | 'b' (bên tới lượt)
 //   down   Set các ô đang có quân úp (Cờ úp). Ở Cờ tướng luôn rỗng. Với quân úp, board[sq] là loại quân
 //          của ô xuất phát (để sinh nước), không phải quân thật: engine không bao giờ biết quân thật.
+//   coup   true ở Cờ úp: Sĩ, Tượng đã lật đi chéo ở bất kỳ đâu (Tượng vẫn bị cản mắt). Quân úp ở ô Sĩ / Tượng
+//          vẫn theo luật cũ (trong cung / không qua sông). Tướng luôn trong cung, Tốt luôn theo sông.
 //
 // Engine không giữ lịch sử: lặp thế, đếm lượt không ăn quân, đồng hồ do phòng lo.
 
@@ -68,10 +70,11 @@ function toFen(pos) {
   return rows.join('/') + ' ' + (pos.turn === 'b' ? 'b' : 'w');
 }
 
-function clone(pos) { return { board: pos.board.slice(), turn: pos.turn, down: new Set(pos.down) }; }
+function clone(pos) { const c = { board: pos.board.slice(), turn: pos.turn, down: new Set(pos.down) }; if (pos.coup) c.coup = true; return c; }
 
 /* ---------------- sinh nước giả hợp lệ (chưa xét chiếu) ---------------- */
-function pseudoFrom(board, sq, out) {
+// free: Sĩ / Tượng đi tự do (Cờ úp, quân đã lật)
+function pseudoFrom(board, sq, out, free) {
   const p = board[sq];
   const s = sideOf(p), t = typeOf(p), r = rowOf(sq), c = colOf(sq);
   const push = (r2, c2) => {
@@ -83,12 +86,12 @@ function pseudoFrom(board, sq, out) {
       for (const [dr, dc] of ORTH) { const r2 = r + dr, c2 = c + dc; if (inPalace(s, r2, c2)) push(r2, c2); }
       break;
     case 'A':
-      for (const [dr, dc] of DIAG) { const r2 = r + dr, c2 = c + dc; if (inPalace(s, r2, c2)) push(r2, c2); }
+      for (const [dr, dc] of DIAG) { const r2 = r + dr, c2 = c + dc; if (free ? onBoard(r2, c2) : inPalace(s, r2, c2)) push(r2, c2); }
       break;
     case 'B':
       for (const [dr, dc] of DIAG) {
         const r2 = r + 2 * dr, c2 = c + 2 * dc;
-        if (!onBoard(r2, c2) || !ownHalf(s, r2)) continue;
+        if (!onBoard(r2, c2) || (!free && !ownHalf(s, r2))) continue;
         if (board[at(r + dr, c + dc)]) continue;   // cản mắt Tượng
         push(r2, c2);
       }
@@ -176,6 +179,14 @@ function attackedBy(board, sq, side) {
     const c2 = c + dc;
     if (onBoard(r, c2) && is(board[at(r, c2)], 'P') && crossed(foe, r)) return true;
   }
+  // Sĩ, Tượng: ở Cờ tướng không bao giờ tới gần Tướng đối phương; ở Cờ úp quân đã lật qua sông được nên phải xét
+  for (const [dr, dc] of DIAG) {
+    const r1 = r + dr, c1 = c + dc;
+    if (!onBoard(r1, c1)) continue;
+    if (is(board[at(r1, c1)], 'A')) return true;
+    const r2 = r + 2 * dr, c2 = c + 2 * dc;
+    if (onBoard(r2, c2) && is(board[at(r2, c2)], 'B') && !board[at(r1, c1)]) return true;   // mắt Tượng trống
+  }
   // Tướng sát bên (chỉ xảy ra khi hai Tướng kề nhau trong cung — không có thật, giữ cho đủ)
   for (const [dr, dc] of ORTH) {
     const r2 = r + dr, c2 = c + dc;
@@ -207,7 +218,7 @@ function legalMoves(pos) {
   const pseudo = [];
   for (let sq = 0; sq < N; sq++) {
     const p = board[sq];
-    if (p && sideOf(p) === side) pseudoFrom(board, sq, pseudo);
+    if (p && sideOf(p) === side) pseudoFrom(board, sq, pseudo, pos.coup && !pos.down.has(sq));
   }
   return pseudo.filter(m => leavesKingSafe(board, side, m, king));
 }
@@ -291,11 +302,18 @@ function perft(pos, depth) {
 }
 
 function start() { return fromFen(START_FEN); }
+// Thế đầu Cờ úp: hai Tướng ngửa, 15 quân còn lại mỗi bên úp ở ô xuất phát (board giữ loại quân của ô).
+function startCoup() {
+  const p = start();
+  p.coup = true;
+  for (let sq = 0; sq < N; sq++) if (p.board[sq] && typeOf(p.board[sq]) !== 'K') p.down.add(sq);
+  return p;
+}
 
 module.exports = {
   COLS, ROWS, N, START_FEN,
   rowOf, colOf, at, sideOf, typeOf, other,
-  fromFen, toFen, clone, start,
+  fromFen, toFen, clone, start, startCoup,
   legalMoves, isLegal, inCheck, makeMove, hash, hasAttackers, perft, findKing,
   // cho máy chơi (ai.js): sinh nước giả hợp lệ của một quân, xét ô có bị tấn công không, đi/trả trên chính bàn
   pseudoFrom, attackedBy,

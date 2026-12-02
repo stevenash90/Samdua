@@ -13,6 +13,7 @@ const GAMES = {
   sam: require('./sam'),
   masoi: require('./masoi'),
   cotuong: require('./cotuong'),
+  coup: require('./coup'),
 };
 
 function has(id) { return typeof id === 'string' && Object.prototype.hasOwnProperty.call(GAMES, id); }

@@ -95,6 +95,18 @@ body.reduce .ct-pc.check .ct-disc{animation:none}
 .ct-addbot small{width:100%;text-align:center}
 .ct-seat .btn.slim{margin-top:4px;padding:4px 12px;font-size:12px}
 /* form: hàng "Đối thủ" 4 nút, xếp dưới chữ cho vừa màn 360 px */
-#ctOppRow{flex-direction:column;align-items:stretch;gap:8px}
-#ctOppRow .seg{display:flex}
-#ctOppRow .seg button{flex:1;white-space:nowrap;padding-left:4px;padding-right:4px}
+#fCtOppRow,#fCoOppRow{flex-direction:column;align-items:stretch;gap:8px}
+#fCtOppRow .seg,#fCoOppRow .seg{display:flex}
+#fCtOppRow .seg button,#fCoOppRow .seg button{flex:1;white-space:nowrap;padding-left:4px;padding-right:4px}
+/* Cờ úp (3.13): mặt lưng quân úp, hiệu ứng lật, quân còn úp lúc hết ván */
+.gtile.coup{background:radial-gradient(120% 90% at 100% 0,#ffc2a855,transparent 60%),linear-gradient(160deg,#5b3a8a,#26143f);color:#f6ecff;border-color:#d7b8ff66}
+.ct-pc.down .ct-disc{fill:#7a4a22;stroke:#3c2410}
+.ct-pc.down .ct-ring{stroke:#e3b979;stroke-dasharray:3 2.2}
+.ct-pc.down.red .ct-disc{fill:#8c3a24}
+.ct-pc.down.sel .ct-disc{stroke:#f3a72a;stroke-width:3}
+.ct-pc.down.target .ct-disc{stroke:#2c9e64;stroke-width:3}
+.ct-pc.down .ct-glyph{fill:#ffe6b8!important;font-weight:800}
+.ct-pc.flip{transform-box:fill-box;transform-origin:center;animation:ctFlip .6s ease-out}
+@keyframes ctFlip{0%{transform:scaleX(1)}45%{transform:scaleX(0)}100%{transform:scaleX(1)}}
+.ct-pc.was-down .ct-ring{stroke-dasharray:4 3}
+@media (prefers-reduced-motion:reduce){.ct-pc.flip{animation:none}}

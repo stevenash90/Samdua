@@ -1,4 +1,4 @@
-// Mô tả game Cờ tướng cho nền tảng (xem src/games/index.js). Cờ úp dùng chung mã, biến thể 'up' (bản 3.13).
+// Mô tả game Cờ tướng cho nền tảng (xem src/games/index.js). Cờ úp dùng chung mã, biến thể 'up' (src/games/coup/).
 const C = require('./config');
 const room = require('./room');
 const history = require('./history');

@@ -1,6 +1,6 @@
 # Kiến trúc — nền tảng board game
 
-Từ v3.2, mã nguồn chia thành **nền tảng** (dùng chung cho mọi game) và **game** (luật, máy, giao diện bàn riêng). Hiện có 3 game: Sâm Lốc (`sam`), Ma Sói (`masoi`, từ v3.3) và Cờ tướng (`cotuong`, từ v3.11).
+Từ v3.2, mã nguồn chia thành **nền tảng** (dùng chung cho mọi game) và **game** (luật, máy, giao diện bàn riêng). Hiện có 4 game: Sâm Lốc (`sam`), Ma Sói (`masoi`, từ v3.3), Cờ tướng (`cotuong`, từ v3.11) và Cờ úp (`coup`, từ v3.13).
 
 ## Cây thư mục
 
@@ -35,6 +35,7 @@ src/
       lines.js                câu thoại máy trên bàn cờ (bộ câu chung + nhóm start / win / lose / reply của nhân vật)
       history.js config.js    lịch sử / thống kê / xem lại; quỹ giờ, thời hạn, số nút của máy
       index.js                mô tả game
+    coup/index.js             ── CỜ ÚP ── mô tả game, dùng lại mã cotuong/ với biến thể 'up'
     masoi/                    ── GAME MA SÓI ── (kế thừa platform/room-base.js)
       roles.js                vai & chia vai theo số người
       room.js                 đêm → Phù thủy → sáng → thảo luận → bỏ phiếu → treo cổ; kênh chat all/wolf/ghost
@@ -121,7 +122,7 @@ Cài đặt tạo phòng lần trước nhớ theo game (`sam_room_defaults`, `<
 - ~~Cờ tướng: engine luật + ký hiệu nước đi (`src/games/cotuong/engine.js`, `notation.js`).~~ (xong ở v3.10, chưa đăng ký game)
 - ~~Cờ tướng: phòng + bàn cờ, chơi giữa hai người.~~ (xong ở v3.11)
 - ~~Cờ tướng: máy chơi (Dễ / Vừa / Khó), "Chơi với máy" từ form tạo phòng.~~ (xong ở v3.12; cần đo thời gian tìm thật trên Render qua `/health?key=…` → `games.cotuong.levels`, chậm thì giảm `CT_AI_*_NODES`)
-- Cờ úp (v3.13).
+- ~~Cờ úp.~~ (xong ở v3.13)
 - Chuyển `games/sam/room.js` sang kế thừa `src/platform/room-base.js` như Ma Sói (hiện Sâm vẫn tự chứa phần chung).
 - `style.css`: tách phần bàn/lá bài sang `public/games/sam/game.css`.
 - Lưu ván Ma Sói (đã có đường lưu qua `this.pending`, Ma Sói chưa dùng).
@@ -137,3 +138,12 @@ Cài đặt tạo phòng lần trước nhớ theo game (`sam_room_defaults`, `<
 - **Chat:** bắt đầu, chiếu, ăn Xe, thắng, thua, đáp lời; tối đa một câu mỗi 20 giây; tắt bằng `botChat` (đổi được cả lúc đang chơi).
 - **"Chơi với máy":** form tạo phòng có mục Đối thủ. Chọn máy thì `settings.vsBot` bật; `addHuman` của phòng thấy người đầu tiên vào thì tự thêm máy, ép phòng riêng tư và bắt đầu ván. Ở phòng chờ, chủ phòng thêm máy bằng lệnh `addBot {level}` và mời ra bằng `kick`.
 - **/health?key=…:** game nào khai báo `health()` trong `index.js` thì số liệu nằm ở `games.<id>`; cờ tướng trả `{ pending, worker, levels: { easy|medium|hard: { n, avgMs, maxMs } } }`.
+
+## Cờ úp (v3.13)
+
+- **Mã chung:** `src/games/coup/index.js` chỉ khai báo `makeRoom('coup', 'up')`; luật, phòng, máy, lịch sử dùng lại `src/games/cotuong/`. Lịch sử, thống kê tách riêng theo id game `coup`. Trình duyệt dùng chung màn `#sCotuong`, form riêng `#coForm` (không có xin đi lại).
+- **Engine:** thế cờ có thêm `coup: true`. `down` là các ô còn úp; `board` ở ô úp là loại quân của ô (engine không biết quân thật). Quân úp đi theo loại quân của ô với đủ giới hạn; Sĩ, Tượng đã lật đi chéo ở bất kỳ đâu (Tượng vẫn bị cản mắt) và chiếu được Tướng; Tướng trong cung, Tốt theo sông. `makeMove(pos, move, reveal)` đặt quân thật do phòng đưa vào.
+- **Phòng:** `g.hidden = { ô: quân thật }` xáo bằng `crypto.randomInt` lúc bắt đầu, chỉ nằm trong snapshot máy chủ. Quân úp bị ăn lưu trong `g.caps` dạng `?` + quân thật. Lật quân hoặc ăn quân thì đếm lại 120 lượt và xoá danh sách lặp thế. Không có xin đi lại (`allowUndo` luôn false).
+- **Che thông tin:** `view()` gửi quân úp là `X` / `x`, khay quân bị ăn hiện `X` / `x` trừ với bên đã ăn; `eventsFor(i, role)` viết lại để che `cap` của sự kiện ăn quân úp với mọi người trừ bên ăn (người xem `eventsFor(-1)` luôn bị che). Hết ván: bàn và khay mở toàn bộ, `g.down` cho biết ô nào còn úp lúc hết ván. Bản lưu ván (`game_events`) có đủ quân thật để xem lại.
+- **Máy:** chỉ nhận thế cờ của engine (không có `hidden`) và `downVal = { r, b }`: giá trị trung bình các quân chưa lộ của mỗi bên theo những gì ghế của máy biết (quân đã lật, quân ngửa bị ăn, quân úp chính nó đã ăn).
+- **Test lộ thông tin** (`test/games/cotuong/coup.test.js`): đổi quân thật của các quân úp (trên bàn và đã bị ăn) rồi so `view` / `eventsFor` của hai người chơi và người xem: người không được biết phải nhận dữ liệu y hệt; dữ liệu đưa cho máy cũng không đổi. E2E kiểm tin WebSocket thô của người xem.

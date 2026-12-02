@@ -9,9 +9,12 @@
 //   timeMs   trần thời gian (mặc định 5000)
 //   seen     { mã băm: số lần đã xuất hiện } của ván, để máy tránh lặp thế (lần 3 là hết ván)
 //   rng      hàm ngẫu nhiên (test truyền hàm có hạt giống)
+//   downVal  Cờ úp: { r, b } giá trị một quân úp của mỗi bên (trung bình các quân chưa lộ, phòng tính theo
+//            những gì ghế của máy được biết)
 //
-// Chỉ đọc pos.board và pos.turn. Ở Cờ úp, board của quân úp là loại quân của ô, không phải quân thật,
-// nên máy không thể nhìn trộm (giá trị quân úp tính ở bước 3.13).
+// Chỉ đọc pos.board, pos.turn, pos.down, pos.coup. Ở Cờ úp, board của quân úp là loại quân của ô, không phải
+// quân thật, nên máy không thể nhìn trộm. Trong cây tìm, quân úp đi rồi vẫn coi là "chưa biết": giữ giá trị
+// trung bình và đi theo loại quân của ô xuất phát.
 const E = require('./engine');
 
 const MATE = 100000;
@@ -48,14 +51,25 @@ for (const p of 'KABNRCPkabnrcp') {
 }
 const ORDER = { K: 0, A: 2, B: 2, N: 4, R: 9, C: 4.5, P: 1 };   // để sắp nước ăn quân
 
-function material(board) {
+// dn: mảng đánh dấu ô có quân úp; dv: { r, b } giá trị quân úp
+function material(board, dn, dv) {
   let s = 0;
-  for (let sq = 0; sq < E.N; sq++) if (board[sq]) s += VAL[board[sq]][sq];
+  for (let sq = 0; sq < E.N; sq++) {
+    const p = board[sq];
+    if (!p) continue;
+    s += dn && dn[sq] ? (E.sideOf(p) === 'r' ? dv.r : -dv.b) : VAL[p][sq];
+  }
   return s;
 }
+function downArray(pos) {
+  const dn = new Uint8Array(E.N);
+  for (const sq of pos.down || []) dn[sq] = 1;
+  return dn;
+}
+const DV = { r: 300, b: 300 };
 // điểm thế cờ nhìn từ phía side (dương là side đang hơn)
-function evaluate(pos, side) {
-  const s = material(pos.board);
+function evaluate(pos, side, downVal) {
+  const s = material(pos.board, downArray(pos), downVal || DV);
   return (side || pos.turn) === 'r' ? s : -s;
 }
 
@@ -67,7 +81,10 @@ function search(pos, opts = {}) {
   const deadline = Date.now() + (opts.timeMs || 5000);
   const rng = opts.rng || Math.random;
   const seen = opts.seen || {};
-  let score = material(board);   // Đỏ trừ Đen, cập nhật khi đi / trả
+  const coup = !!pos.coup;
+  const dn = downArray(pos), dv = opts.downVal || DV;
+  const val = (p, sq) => (dn[sq] ? (E.sideOf(p) === 'r' ? dv.r : -dv.b) : VAL[p][sq]);
+  let score = material(board, dn, dv);   // Đỏ trừ Đen, cập nhật khi đi / trả
   let nodes = 0, stop = false;
   const killers = [];
   for (let k = 0; k < MAX_PLY + 2; k++) killers.push([-1, -1]);
@@ -78,21 +95,27 @@ function search(pos, opts = {}) {
   const evalSide = () => (side === 'r' ? score : -score);
   const pseudo = s => {
     const out = [];
-    for (let sq = 0; sq < E.N; sq++) { const p = board[sq]; if (p && E.sideOf(p) === s) E.pseudoFrom(board, sq, out); }
+    for (let sq = 0; sq < E.N; sq++) { const p = board[sq]; if (p && E.sideOf(p) === s) E.pseudoFrom(board, sq, out, coup && !dn[sq]); }
     return out;
   };
   // đi / trả trên chính bàn
+  // m.u: lúc trả cần khôi phục cờ úp của ô đi (bit 1) và ô bị ăn (bit 2)
   const make = m => {
     const p = board[m.from], cap = board[m.to];
-    score += VAL[p][m.to] - VAL[p][m.from];
-    if (cap) score -= VAL[cap][m.to];
+    if (cap) score -= val(cap, m.to);
+    score -= val(p, m.from);
+    m.u = dn[m.from] | (dn[m.to] << 1);
+    dn[m.to] = dn[m.from]; dn[m.from] = 0;
+    score += val(p, m.to);
     board[m.to] = p; board[m.from] = null; side = side === 'r' ? 'b' : 'r';
     return cap;
   };
   const unmake = (m, cap) => {
     const p = board[m.to];
-    score -= VAL[p][m.to] - VAL[p][m.from];
-    if (cap) score += VAL[cap][m.to];
+    score -= val(p, m.to);
+    dn[m.from] = m.u & 1; dn[m.to] = (m.u >> 1) & 1;
+    score += val(p, m.from);
+    if (cap) score += val(cap, m.to);
     board[m.from] = p; board[m.to] = cap; side = side === 'r' ? 'b' : 'r';
   };
   const key = m => m.from * 90 + m.to;
@@ -164,7 +187,7 @@ function search(pos, opts = {}) {
   }
 
   // nước gốc: lọc nước hợp lệ một lần, xét lặp thế theo lịch sử ván
-  const rootPos = { board: pos.board.slice(), turn: pos.turn, down: new Set(pos.down || []) };
+  const rootPos = { board: pos.board.slice(), turn: pos.turn, down: new Set(pos.down || []), coup };
   const root = E.legalMoves(rootPos).map(m => {
     const r = E.makeMove(rootPos, m);
     const n = seen[E.hash(r.pos)] || 0;
