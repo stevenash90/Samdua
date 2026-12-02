@@ -68,6 +68,11 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
     `,
   },
+  {
+    // mỗi ván ghi rõ thuộc game nào (lịch sử, thống kê, xem lại chuyển cho đúng game); ván cũ là Sâm
+    version: 3,
+    sql: `ALTER TABLE games ADD COLUMN IF NOT EXISTS game text NOT NULL DEFAULT 'sam';`,
+  },
 ];
 
 const userRow = r => r && {
@@ -145,9 +150,9 @@ class PgStore extends BaseStore {
       await c.query('BEGIN');
       if (gameStart) {
         await c.query(
-          `INSERT INTO games (id, room_code, game_no, started_at, players, settings)
-           VALUES ($1,$2,$3,to_timestamp($4/1000.0),$5,$6) ON CONFLICT (id) DO NOTHING`,
-          [gameStart.id, gameStart.room, gameStart.no, gameStart.startedAt, JSON.stringify(gameStart.players), JSON.stringify(gameStart.settings)]);
+          `INSERT INTO games (id, room_code, game_no, started_at, players, settings, game)
+           VALUES ($1,$2,$3,to_timestamp($4/1000.0),$5,$6,$7) ON CONFLICT (id) DO NOTHING`,
+          [gameStart.id, gameStart.room, gameStart.no, gameStart.startedAt, JSON.stringify(gameStart.players), JSON.stringify(gameStart.settings), gameStart.game || 'sam']);
       }
       if (events.length) {
         const gid = (gameStart && gameStart.id) || snap.g && snap.g.id;
@@ -189,17 +194,18 @@ class PgStore extends BaseStore {
     const ev = await this.pool.query('SELECT data FROM game_events WHERE game_id = $1 ORDER BY seq', [id]);
     const g = rows[0];
     return {
-      id: g.id, room: g.room_code, no: g.game_no, startedAt: +g.started_at, endedAt: g.ended_at ? +g.ended_at : null,
+      id: g.id, game: g.game || 'sam', room: g.room_code, no: g.game_no, startedAt: +g.started_at, endedAt: g.ended_at ? +g.ended_at : null,
       players: g.players, settings: g.settings, result: g.result, deltas: g.deltas, events: ev.rows.map(r => r.data),
     };
   }
-  async gamesFor(pid, limit = 50) {
+  // game: chỉ lấy ván của game đó (bỏ trống = mọi game)
+  async gamesFor(pid, limit = 50, game) {
     const { rows } = await this.pool.query(
-      `SELECT id, room_code, game_no, started_at, ended_at, players, result, deltas FROM games
-       WHERE players @> $1::jsonb AND ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT $2`,
-      [JSON.stringify([{ pid }]), limit]);
+      `SELECT id, game, room_code, game_no, started_at, ended_at, players, result, deltas FROM games
+       WHERE players @> $1::jsonb AND ended_at IS NOT NULL AND ($3::text IS NULL OR game = $3) ORDER BY ended_at DESC LIMIT $2`,
+      [JSON.stringify([{ pid }]), limit, game || null]);
     return rows.map(g => ({
-      id: g.id, room: g.room_code, no: g.game_no, startedAt: +g.started_at, endedAt: +g.ended_at,
+      id: g.id, game: g.game || 'sam', room: g.room_code, no: g.game_no, startedAt: +g.started_at, endedAt: +g.ended_at,
       players: g.players, result: g.result, deltas: g.deltas,
     }));
   }
@@ -285,7 +291,7 @@ class FileStore extends BaseStore {
     if (gid && (gameStart || events.length || gameEnd)) {
       const f = this.p('games', this.safe(gid) + '.json');
       const g = this.readJson(f) || {
-        id: gid, room: gameStart ? gameStart.room : code, no: gameStart ? gameStart.no : null,
+        id: gid, game: (gameStart && gameStart.game) || snap.game || 'sam', room: gameStart ? gameStart.room : code, no: gameStart ? gameStart.no : null,
         startedAt: gameStart ? gameStart.startedAt : Date.now(), endedAt: null,
         players: gameStart ? gameStart.players : [], settings: gameStart ? gameStart.settings : null,
         result: null, deltas: null, events: [],
@@ -305,13 +311,16 @@ class FileStore extends BaseStore {
   async loadRooms() {
     return fs.readdirSync(this.p('rooms')).filter(f => f.endsWith('.json')).map(f => this.readJson(this.p('rooms', f))).filter(Boolean);
   }
-  async getGame(id) { return this.readJson(this.p('games', this.safe(id) + '.json')); }
-  async gamesFor(pid, limit = 50) {
+  // ván lưu trước bản 3.9 không có trường game: đó là ván Sâm
+  async getGame(id) { const g = this.readJson(this.p('games', this.safe(id) + '.json')); if (g && !g.game) g.game = 'sam'; return g; }
+  async gamesFor(pid, limit = 50, game) {
     const out = [];
     for (const f of fs.readdirSync(this.p('games'))) {
       if (!f.endsWith('.json')) continue;
       const g = this.readJson(this.p('games', f));
       if (g && g.endedAt && g.players.some(p => p.pid === pid)) {
+        if (!g.game) g.game = 'sam';
+        if (game && g.game !== game) continue;
         const { events, settings, ...rest } = g;
         out.push(rest);
       }

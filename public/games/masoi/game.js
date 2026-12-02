@@ -295,4 +295,21 @@ const MS = (() => {
 
   return { onState, leave, render };
 })();
-GAMES.masoi = { name: 'Ma Sói', onState: MS.onState, leave: MS.leave };
+GAMES.masoi = {
+  name: 'Ma Sói', icon: '🐺', sub: '5–12 người · có người dẫn truyện',
+  screen: () => 'sMasoi',
+  leaveConfirm: 'Rời làng giữa ván? Máy sẽ chơi thay vai của bạn.',
+  phaseText: { night: 'Đang đêm', witch: 'Đang đêm', dawn: 'Đang ngày', discuss: 'Đang thảo luận', vote: 'Đang bỏ phiếu', exec: 'Đang ngày', hunter: 'Đang ngày' },
+  form: {
+    el: 'msForm',
+    load(s) {
+      setSeg('fMsDiscuss', s.discussMs || 120000);
+      $('fMsReveal').checked = s.revealRole !== undefined ? s.revealRole : true;
+      $('fMsBotChat').checked = s.botChat !== undefined ? s.botChat : true;
+      $('fMsPrivate').checked = !!s.private;
+    },
+    read: () => ({ discussMs: +segVal('fMsDiscuss'), revealRole: $('fMsReveal').checked, botChat: $('fMsBotChat').checked, private: $('fMsPrivate').checked }),
+  },
+  onState: MS.onState,
+  leave: MS.leave,
+};

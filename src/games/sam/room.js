@@ -545,7 +545,7 @@ class Room {
     this.players.forEach(p => { if (!p.bot) p.auto = false; });
     this.result = null;
     this.gameStart = {
-      id: this.g.id, room: this.code, no: this.g.no, startedAt: this.g.startedAt,
+      game: 'sam', id: this.g.id, room: this.code, no: this.g.no, startedAt: this.g.startedAt,
       players: this.g.roster, settings: this.settings,
     };
     this.emit('deal', { hands: hands.map(h => h.slice()), lead, names: this.players.map(p => p.name) });

@@ -1,5 +1,6 @@
 /* Khởi động — nạp sau cùng, khi mọi game đã đăng ký. */
 'use strict';
+buildGameTiles();   // ô game ở trang chủ và ô chọn game, từ GAMES
 setSeg('fGender', myGender());
 Account.renderChip();
 renderMe();

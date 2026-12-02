@@ -271,8 +271,11 @@ async function api(b, ip) {
     return { games: games.map(g => summarize(g, pid)) };
   }
   if (a === 'stats') {
-    const games = await store.gamesFor(pid, 1000);
-    return { stats: stats(games, pid) };
+    const id = Games.has(b.game) ? b.game : 'sam';
+    const game = Games.get(id);
+    if (typeof game.stats !== 'function') return { game: id, stats: null };
+    const games = await store.gamesFor(pid, 1000, id);
+    return { game: id, stats: game.stats(games, pid) };
   }
   if (a === 'replay') {
     const g = await store.getGame(String(b.game || ''));
@@ -280,54 +283,30 @@ async function api(b, ip) {
     let seat = g.players.findIndex(p => p.pid === pid);
     if (seat < 0) seat = g.players.findIndex(p => p.pid === pidOf(token));
     if (seat < 0) return { err: 'Bạn không có trong ván này nên không xem lại được' };
-    const policy = (g.settings && g.settings.replayPolicy) || 'all';
-    const events = g.events.map(e => {
-      if (e.type !== 'deal' || policy === 'all') return e;
-      return Object.assign({}, e, { hands: e.hands.map((h, k) => (k === seat ? h : h.map(() => -1))) });
-    });
+    const game = Games.has(g.game) ? Games.GAMES[g.game] : null;
+    if (!game || typeof game.replay !== 'function') return { err: 'Game này chưa hỗ trợ xem lại' };
     return {
-      replay: {
-        id: g.id, room: g.room, no: g.no, startedAt: g.startedAt, endedAt: g.endedAt, policy, seat,
-        players: g.players.map(p => ({ name: p.name, av: p.av, bot: p.bot, gender: p.gender || 'nam' })), events, result: g.result,
-        points: g.settings && g.settings.points,
-      },
+      replay: Object.assign({
+        id: g.id, game: g.game, room: g.room, no: g.no, startedAt: g.startedAt, endedAt: g.endedAt, seat,
+        players: g.players.map(p => ({ name: p.name, av: p.av, bot: p.bot, gender: p.gender || 'nam' })), result: g.result,
+      }, game.replay(g, seat)),
     };
   }
   return { err: 'Lệnh không hợp lệ' };
 }
 
+// Một dòng lịch sử: phần chung do nền tảng điền, phần riêng (tiêu đề, thắng thua, điểm) do game điền.
 function summarize(g, pid) {
   const seat = g.players.findIndex(p => p.pid === pid);
+  const game = Games.has(g.game) ? Games.GAMES[g.game] : null;
   const r = g.result || {};
-  return {
-    id: g.id, room: g.room, no: g.no, endedAt: g.endedAt, title: r.title, type: r.type,
-    win: r.winner === seat, delta: g.deltas ? g.deltas[seat] : 0,
+  const own = game && typeof game.summarize === 'function'
+    ? game.summarize(g, seat)
+    : { title: r.title, win: r.winner === seat, delta: g.deltas ? g.deltas[seat] : 0 };
+  return Object.assign({
+    id: g.id, game: g.game || 'sam', room: g.room, no: g.no, endedAt: g.endedAt,
     players: g.players.map(p => ({ name: p.name, av: p.av })), seat,
-  };
-}
-
-function stats(games, pid) {
-  const s = { games: 0, wins: 0, total: 0, best: 0, worst: 0, samCalls: 0, samWins: 0, samCaught: 0, chops: 0, chopped: 0, cong: 0, trang: 0, streak: 0, bestStreak: 0 };
-  const chrono = games.slice().sort((a, b) => a.endedAt - b.endedAt);
-  for (const g of chrono) {
-    if (g.result && g.result.drill) continue;   // ván dàn bài thử Sâm không tính vào thống kê cá nhân
-    const seat = g.players.findIndex(p => p.pid === pid);
-    const r = g.result || {}, d = g.deltas ? g.deltas[seat] : 0;
-    s.games++;
-    s.total += d;
-    s.best = Math.max(s.best, d);
-    s.worst = Math.min(s.worst, d);
-    if (r.winner === seat) { s.wins++; s.streak++; s.bestStreak = Math.max(s.bestStreak, s.streak); } else s.streak = 0;
-    if (r.samBy === seat) { s.samCalls++; if (r.type === 'sam') s.samWins++; }
-    if (r.type === 'chan' && r.winner === seat) s.samCaught++;
-    if (r.type === 'trang' && r.winner === seat) s.trang++;
-    for (const e of r.entries || []) {
-      if ((e.kind === 'chat2' || e.kind === 'chatde') && e.to === seat) s.chops++;
-      if ((e.kind === 'chat2' || e.kind === 'chatde') && e.from === seat) s.chopped++;
-      if (e.kind === 'cong' && e.from === seat) s.cong++;
-    }
-  }
-  return s;
+  }, own);
 }
 
 /* ---------------- HTTP ---------------- */
@@ -472,7 +451,9 @@ async function boot() {
   const snaps = await store.loadRooms();
   for (const s of snaps) {
     try {
-      if (!s || s.v !== 2) continue;
+      // v: 2 là định dạng hiện tại. Phòng kế thừa BaseRoom trước bản 3.9 lỡ ghi v: 1 (cùng định dạng) nên vẫn nhận;
+      // v: 1 của Sâm là định dạng rất cũ thì bỏ.
+      if (!s || !(s.v === 2 || (s.v === 1 && s.game && s.game !== 'sam' && Games.has(s.game)))) continue;
       const r = Games.get(s.game || 'sam').Room.restore(s, deps());
       if (!r.humans().length) { store.deleteRoom(r.code); continue; }
       r.everConnected = true;   // phòng khôi phục sau khởi động lại: giữ thời gian chờ mọi người vào lại như cũ

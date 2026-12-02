@@ -10,8 +10,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/style.css?v=3.8.0">
-<link rel="stylesheet" href="/games/masoi/game.css?v=3.8.0">
+<link rel="stylesheet" href="/style.css?v=3.9.0">
+<link rel="stylesheet" href="/games/masoi/game.css?v=3.9.0">
 </head>
 <body>
 
@@ -41,10 +41,7 @@
       </div>
     </div>
     <div class="lbl home-lbl">Tạo phòng mới</div>
-    <div class="gtiles" id="gTiles">
-      <button class="gtile sam" data-game="sam" id="btGoCreate"><span class="gi">🃏</span><b>Sâm Lốc</b><small>2–5 người · thiếu thì thêm máy</small></button>
-      <button class="gtile masoi" data-game="masoi"><span class="gi">🐺</span><b>Ma Sói</b><small>5–12 người · có người dẫn truyện</small></button>
-    </div>
+    <div class="gtiles" id="gTiles"></div>
     <div class="join-row">
       <input id="inCode" maxlength="4" placeholder="MÃ PHÒNG" autocomplete="off" autocapitalize="characters" enterkeyhint="go" aria-label="Mã phòng">
       <button class="btn" id="btJoin">Vào chơi</button>
@@ -72,7 +69,7 @@
   <header class="bar"><button class="icon" data-back>←</button><h2 id="createTitle">Tạo phòng</h2><span></span></header>
   <div class="wrap">
     <div class="card-panel form" id="gameRow">
-      <div class="frow"><div><b>Chọn game</b></div><div class="seg" id="fGame" data-v="sam"><button data-v="sam">🃏 Sâm Lốc</button><button data-v="masoi">🐺 Ma Sói</button></div></div>
+      <div class="frow"><div><b>Chọn game</b></div><div class="seg" id="fGame" data-v="sam"></div></div>
     </div>
     <div class="card-panel form" id="msForm" hidden>
       <div class="frow"><div><b>Thời gian thảo luận</b><small>Mỗi ngày; mọi người bấm "Sẵn sàng" thì bỏ phiếu sớm</small></div><div class="seg" id="fMsDiscuss" data-v="120000"><button data-v="60000">1p</button><button data-v="90000">1p30</button><button data-v="120000">2p</button><button data-v="180000">3p</button><button data-v="300000">5p</button></div></div>
@@ -300,11 +297,11 @@
 <div class="confirm" id="confirm"><div class="panel"><p id="confirmText"></p><div class="row"><button class="btn" id="confirmNo">Huỷ</button><button class="btn gold" id="confirmYes">Đồng ý</button></div></div></div>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="/core/audio.js?v=3.8.0"></script>
-<script src="/core/voice.js?v=3.8.0"></script>
-<script src="/core/app.js?v=3.8.0"></script>
-<script src="/games/sam/game.js?v=3.8.0"></script>
-<script src="/games/masoi/game.js?v=3.8.0"></script>
-<script src="/core/boot.js?v=3.8.0"></script>
+<script src="/core/audio.js?v=3.9.0"></script>
+<script src="/core/voice.js?v=3.9.0"></script>
+<script src="/core/app.js?v=3.9.0"></script>
+<script src="/games/sam/game.js?v=3.9.0"></script>
+<script src="/games/masoi/game.js?v=3.9.0"></script>
+<script src="/core/boot.js?v=3.9.0"></script>
 </body>
 </html>
