@@ -66,7 +66,74 @@ let lastGameId = null, dealAnim = false, lastTrickSig = '', resultHidden = {}, t
 let timerBase = { at: 0, left: 0, total: 1, frozen: true };
 let warnedTurn = -1;
 
-GAMES.sam = { name: 'Sâm Lốc', onState: (s, evs, first) => onState(s, evs, first), leave: () => sel.clear() };
+GAMES.sam = {
+  name: 'Sâm Lốc', short: 'Sâm', icon: '🃏', sub: '2–5 người · thiếu thì thêm máy',
+  screen: s => (s.phase === 'lobby' ? 'sLobby' : 'sGame'),
+  leaveConfirm: 'Rời phòng giữa ván? Máy sẽ đánh thay bạn tới hết ván.',
+  phaseText: { sam: 'Đang báo Sâm', play: 'Đang chơi', reveal: 'Đang chơi' },
+  form: { el: 'roomForm', load: s => samFormLoad(s), read: () => samFormRead() },
+  onState: (s, evs, first) => onState(s, evs, first),
+  leave: () => sel.clear(),
+  // tin chat của người chơi hiện thành bong bóng cạnh chỗ ngồi
+  onChat: m => {
+    if (m.kind !== 'player' || m.seat < 0) return;
+    taunts[m.seat] = { text: shortText(m.text, 56), until: Date.now() + 3500, chat: true };
+    setTimeout(() => S && S.game === 'sam' && render(), 3600);
+  },
+  historyRow: g => ({ title: g.title || 'Ván ' + g.no, right: h('div', 'dl ' + (g.delta > 0 ? 'p' : g.delta < 0 ? 'n' : ''), sc(g.delta)) }),
+  openReplay: id => openReplay(id),
+  renderStats: (box, s) => samRenderStats(box, s),
+};
+
+/* ---------- khối cài đặt phòng Sâm (#roomForm) ---------- */
+const PT_KEYS = { chat: [0, 200, 5], chatDeMult: [1, 5, 1], sam: [0, 200, 5], trang: [0, 200, 5], cong: [0, 100, 1], thoi2: [0, 50, 1] };
+let formPts = { sam: 20, trang: 20, cong: 15, chat: 10, chatDeMult: 2, thoi2: 0 };
+function renderSteps() {
+  document.querySelectorAll('#roomForm .step').forEach(st => {
+    const k = st.dataset.k, [lo, hi, d] = PT_KEYS[k];
+    st.textContent = '';
+    const m = h('button', '', '−'), v = h('span', '', formPts[k]), p = h('button', '', '+');
+    m.onclick = () => { formPts[k] = Math.max(lo, formPts[k] - d); v.textContent = formPts[k]; };
+    p.onclick = () => { formPts[k] = Math.min(hi, formPts[k] + d); v.textContent = formPts[k]; };
+    st.append(m, v, p);
+  });
+}
+function samFormLoad(s) {
+  $('fAi').checked = s.ai !== undefined ? s.ai : true;
+  $('fBotChat').checked = s.botChat !== undefined ? s.botChat : true;
+  $('fPrivate').checked = !!s.private;
+  setSeg('fTurn', s.turnMs || 30000);
+  setSeg('fLevel', s.botLevel === 'amateur' ? 'amateur' : 'pro');
+  setSeg('fPause', s.pauseLimitMs !== undefined ? s.pauseLimitMs : 600000);
+  setSeg('fReplay', s.replayPolicy || 'all');
+  formPts = Object.assign({ sam: 20, trang: 20, cong: 15, chat: 10, chatDeMult: 2, thoi2: 0 }, s.points || {});
+  setSeg('fChain', (s.points && s.points.chainMode) || 'last');
+  renderSteps();
+}
+function samFormRead() {
+  return {
+    ai: $('fAi').checked, botChat: $('fBotChat').checked, private: $('fPrivate').checked, botLevel: segVal('fLevel'), turnMs: +segVal('fTurn'), pauseLimitMs: +segVal('fPause'), replayPolicy: segVal('fReplay'),
+    points: Object.assign({}, formPts, { chainMode: segVal('fChain') }),
+  };
+}
+
+/* ---------- thống kê cá nhân Sâm ---------- */
+function samRenderStats(box, s) {
+  const grid = h('div', 'stats');
+  const tile = (label, val, note, wide) => { const t = h('div', 'st-tile' + (wide ? ' wide' : '')); t.append(h('small', '', label), h('b', '', val)); if (note) t.append(h('em', '', note)); grid.append(t); };
+  tile('Tổng điểm', sc(s.total), `qua ${s.games} ván`, true);
+  tile('Thắng', `${s.wins}`, `${Math.round((s.wins / s.games) * 100)}% số ván`);
+  tile('Chuỗi thắng dài nhất', `${s.bestStreak}`);
+  tile('Ván ngon nhất', sc(s.best));
+  tile('Ván đen nhất', sc(s.worst));
+  tile('Báo Sâm', `${s.samWins}/${s.samCalls}`, 'thành công / lần báo');
+  tile('Bắt Sâm', `${s.samCaught}`);
+  tile('Chặt người khác', `${s.chops}`);
+  tile('Bị chặt', `${s.chopped}`);
+  tile('Cóng', `${s.cong}`);
+  tile('Ăn trắng', `${s.trang}`);
+  box.append(grid);
+}
 function onState(s, evs, first) {
   const prev = S;
   S = s;

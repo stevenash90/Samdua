@@ -20,7 +20,8 @@ src/
   games/
     index.js                  danh sách game: get(id), list()
     sam/                      ── GAME SÂM LỐC ──
-      index.js                mô tả game {id, name, minPlayers, maxPlayers, Room, normalizeSettings}
+      index.js                mô tả game {id, name, minPlayers, maxPlayers, Room, normalizeSettings, summarize, stats, replay}
+      history.js              lịch sử, thống kê, xem lại của Sâm (nền tảng gọi qua index.js)
       config.js               cấu hình riêng (10 lá, thời gian báo Sâm, máy…), kế thừa platform/config
       rules.js scoring.js     luật bài, tính tiền
       ai.js aipro.js          máy Amateur / Pro, báo Sâm
@@ -55,14 +56,43 @@ test/
 | Người | `addHuman(token, name, av, ident)`, `addSpectator(...)`, `who(token)`, `idxOf(pid)`, `specIdx(pid)`, `humans()`, `connect(pid)`, `disconnect(pid)`, `removeSpectator(pid)` |
 | Hành động | `handle(pid, msg)` → `{err?}` (gồm cả chat `chat`, voice `vjoin/vmic/vleave`) |
 | Trạng thái | `view(i, role)` (phải có `game: '<id>'`), `eventsFor(i)`, `listing()` cho trang chủ |
-| Vòng đời | `commit()`, `publish()`, `tick()`, `close()`, `snapshot()` (phải có `game`), `static restore(snap, deps)` |
+| Vòng đời | `commit()`, `publish()`, `tick()`, `close()`, `snapshot()` (phải có `game` và `v: 2`), `static restore(snap, deps)` |
 | Voice | `voice` (Map), `vidOf(pid)` |
 
 Phòng tạo qua API `create` với `game: '<id>'` (bỏ trống = `DEFAULT_GAME`). Phòng lưu cũ không có `game` được coi là `sam`.
 
+**Khôi phục sau khởi động lại:** máy chủ chỉ khôi phục snapshot `v: 2` (`BaseRoom.baseSnapshot()` ghi `v: 2` từ v3.9; snapshot `v: 1` của game kế thừa BaseRoom vẫn được nhận để không mất phòng lúc nâng cấp).
+
+**Lưu ván (từ v3.9):** game kế thừa `BaseRoom` đẩy dữ liệu ván vào `this.pending = { events, gameStart, gameEnd }`; `commit()` gửi cho store rồi xoá hàng chờ.
+- `gameStart = { game, id, room, no, startedAt, players, settings }` (players phải có `pid`).
+- Mỗi sự kiện có `seq` tăng dần trong ván (khoá `(game_id, seq)`, ghi lặp không nhân đôi); mã ván lấy từ `gameStart.id` hoặc `snapshot.g.id`.
+- `gameEnd = { id, endedAt, result, deltas }`.
+Bảng `games` có cột `game` (migration 3, ván cũ là `sam`). `store.gamesFor(pid, limit, game?)` lọc theo game.
+
+**Lịch sử / thống kê / xem lại:** `index.js` của game khai báo tùy chọn ba hàm, nền tảng chuyển tiếp theo game của ván:
+| Hàm | Dùng cho |
+|---|---|
+| `summarize(g, seat)` → `{ title, win, delta, … }` | API `history` (mọi game lẫn nhau, mỗi dòng có `game`) |
+| `stats(games, pid)` → `{ games, … }` | API `stats` với tham số `game` (mặc định `sam`); không khai báo thì `stats: null` |
+| `replay(g, seat)` → `{ events, … }` | API `replay`; không khai báo thì báo "chưa hỗ trợ xem lại" |
+
 **Trình duyệt** — script thường (không module), dùng chung phạm vi toàn cục, nạp theo thứ tự:
 `core/audio.js → core/voice.js → core/app.js → games/<id>/game.js → core/boot.js`.
-Mỗi game tự đăng ký `GAMES[id] = { name, onState(s, evs, first), leave() }`; nền tảng chuyển trạng thái phòng tới đúng game theo `s.game`.
+Mỗi game tự đăng ký một đối tượng; nền tảng dựng ô trang chủ, ô chọn game, tiêu đề, danh sách phòng, lịch sử và thống kê từ đó
+(không có nhánh `if` theo tên game trong `core/`), và chuyển trạng thái phòng tới đúng game theo `s.game`:
+
+```
+GAMES[id] = {
+  name, icon, sub, short?,           ô trang chủ (sub), danh sách phòng (short, mặc định name), tiêu đề tạo phòng
+  screen(s),                         id màn cần hiện theo trạng thái phòng
+  leaveConfirm,                      câu hỏi khi rời giữa ván
+  phaseText,                         { pha: chữ } cho danh sách phòng (lobby, over có sẵn)
+  form: { el, load(saved), read() }, khối cài đặt riêng trong màn tạo phòng (el = id khối trong index.html)
+  onState(s, evs, first), leave?(), onChat?(m)
+  historyRow?(g) → { title, right },  openReplay?(id), renderStats?(box, stats)
+}
+```
+Cài đặt tạo phòng lần trước nhớ theo game (`sam_room_defaults`, `<id>_defaults`). Màn thống kê hiện ô chọn game khi có từ 2 game khai báo `renderStats`.
 
 **Lưu ý khi gửi lệnh:** `act(a, data)` — `data` không được dùng các tên trường `t`, `a`, `cid` (đã chặn ghi đè từ v3.3, game dùng `target` để chỉ người được chọn).
 
@@ -72,10 +102,13 @@ Mỗi game tự đăng ký `GAMES[id] = { name, onState(s, evs, first), leave() 
 2. Tạo `public/games/<id>/game.js`; khi có từ 2 game trở lên, `index.html` nạp `game.js` theo game của phòng (bước tiếp theo của lộ trình).
 3. Test ở `test/games/<id>/`, thêm vào lệnh `npm test` nếu dùng thư mục mới (mặc định đã quét `test/games/*/`).
 
-## Lộ trình còn lại (chưa làm, cần khi có game thứ hai)
+## Lộ trình còn lại
 
 - ~~Trang chủ: chọn game khi tạo phòng; danh sách phòng hiện tên game.~~ (xong ở v3.3)
+- ~~Form tạo phòng: phần chung + khối cài đặt riêng của game.~~ (xong ở v3.9)
+- ~~Thống kê & lịch sử: cột `game` trong bảng `games`, mỗi game tự tóm tắt / thống kê / xem lại.~~ (xong ở v3.9)
+- Cờ tướng và Cờ úp: engine (v3.10), phòng + bàn cờ (v3.11), máy (v3.12), Cờ úp (v3.13).
 - Chuyển `games/sam/room.js` sang kế thừa `src/platform/room-base.js` như Ma Sói (hiện Sâm vẫn tự chứa phần chung).
-- Tách `renderLobby`, form tạo phòng (phần điểm/luật là của Sâm) thành phần chung + phần cài đặt riêng của game.
 - `style.css`: tách phần bàn/lá bài sang `public/games/sam/game.css`.
-- Thống kê & lịch sử: thêm cột `game` trong bảng `games` của DB.
+- Lưu ván Ma Sói (đã có đường lưu qua `this.pending`, Ma Sói chưa dùng).
+- Nạp `game.js` theo game của phòng (hiện nạp hết).

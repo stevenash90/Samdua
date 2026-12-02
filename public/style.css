@@ -792,3 +792,4 @@ body:not(:has(#sLobby.on)):not(:has(#sGame.on)):not(:has(#sMasoi.on)) .vbar,body
   background:linear-gradient(180deg,transparent,var(--bg) 40%);z-index:2}
 .sticky-cta .btn{width:100%}
 .drill-note{margin-top:6px;padding:6px 10px;border-radius:10px;background:#8a96ff22;border:1px solid #8a96ff55;color:#dfe3ff;font-size:13px}
+.stats-game{margin:0 0 12px;flex-wrap:wrap}

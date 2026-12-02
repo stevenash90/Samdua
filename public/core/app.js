@@ -3,11 +3,21 @@
    Các file là script thường (không module) dùng chung phạm vi toàn cục. */
 'use strict';
 const $ = id => document.getElementById(id);
-// Các game đăng ký ở đây (public/games/<id>/game.js): GAMES[id] = { name, onState(s, evs, first), leave?() }
+// Các game đăng ký ở đây (public/games/<id>/game.js). Nền tảng dựng trang chủ, ô chọn game, tiêu đề, danh sách phòng,
+// lịch sử và thống kê từ đây, không viết riêng cho game nào (xem docs/KIEN_TRUC.md):
+// GAMES[id] = {
+//   name, icon, sub, short?,           ô trang chủ (sub), danh sách phòng (short, mặc định name), tiêu đề tạo phòng
+//   screen(s),                         id màn cần hiện theo trạng thái phòng
+//   leaveConfirm,                      câu hỏi khi rời giữa ván
+//   phaseText,                         { pha: chữ } cho danh sách phòng
+//   form: { el, load(saved), read() }, khối cài đặt riêng trong màn tạo phòng (el = id khối)
+//   onState(s, evs, first), leave?(), onChat?(m)   onChat: mỗi tin chat mới
+//   historyRow?(g), openReplay?(id), renderStats?(box, stats)
+// }
 const GAMES = {};
 const gameOf = s => GAMES[s && s.game] || GAMES.sam;
-const GAME_NAMES = { sam: 'Sâm Lốc', masoi: 'Ma Sói' };
-const APP_VERSION = '3.8.0';
+const gameIds = () => Object.keys(GAMES);
+const APP_VERSION = '3.9.0';
 function showUpdateBar() {
   if (document.querySelector('.update-bar')) return;
   const b = document.createElement('div'); b.className = 'update-bar';
@@ -130,7 +140,15 @@ const Net = {
       setTimeout(() => this.connect(), wait);
     };
   },
-  close() { this.want = false; if (this.ws) { const w = this.ws; this.ws = null; try { w.close(); } catch (e) {} } $('netbar').classList.remove('on'); },
+  close() {
+    this.want = false;
+    // lệnh đang chờ trả lời (vd "leave" khi phòng vừa đóng) phải xong ngay; để tới lúc hết 8 giây
+    // thì leaveRoom() chạy tiếp và đá người chơi ra khỏi phòng mới vừa vào
+    for (const [, p] of this.pend) { clearTimeout(p.to); p.res({ err: 'Đã rời phòng' }); }
+    this.pend.clear();
+    if (this.ws) { const w = this.ws; this.ws = null; try { w.close(); } catch (e) {} }
+    $('netbar').classList.remove('on');
+  },
   act(a, data = {}) {
     return new Promise(res => {
       if (!this.ws || this.ws.readyState !== 1) return res({ err: 'Đang mất kết nối' });
@@ -391,12 +409,25 @@ function myName() {
   store.set('sam_name', n); return n;
 }
 function closeMe() { if (meOpen && $('inName').value.trim()) { meOpen = false; renderMe(); } }
-document.querySelectorAll('#gTiles .gtile').forEach(t => t.onclick = () => {
-  if (!myName()) return;
-  closeMe();
-  store.set('sam_game', t.dataset.game);
-  openCreate(null);
-});
+// ô game ở trang chủ và ô chọn game trong màn tạo phòng: dựng từ GAMES lúc khởi động (core/boot.js)
+function buildGameTiles() {
+  const box = $('gTiles'), seg = $('fGame');
+  box.textContent = ''; seg.textContent = '';
+  gameIds().forEach(id => {
+    const g = GAMES[id];
+    const t = h('button', 'gtile ' + id); t.dataset.game = id;
+    t.append(h('span', 'gi', g.icon), h('b', '', g.name), h('small', '', g.sub || ''));
+    t.onclick = () => {
+      if (!myName()) return;
+      closeMe();
+      store.set('sam_game', id);
+      openCreate(null);
+    };
+    box.append(t);
+    const b = h('button', '', g.icon + ' ' + g.name); b.dataset.v = id;
+    seg.append(b);
+  });
+}
 $('inCode').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('btJoin').click(); } });
 $('btJoin').onclick = async () => {
   const n = myName(); if (!n) return;
@@ -421,7 +452,8 @@ $('btWatch').onclick = () => {
   watchRoom(c, n);
 };
 /* ---- danh sách phòng đang mở: bấm là vào, không cần mã ---- */
-const PHASE_TXT = { lobby: 'Đang chờ', sam: 'Đang báo Sâm', play: 'Đang chơi', reveal: 'Đang chơi', over: 'Vừa xong ván', night: 'Đang đêm', witch: 'Đang đêm', dawn: 'Đang ngày', discuss: 'Đang thảo luận', vote: 'Đang bỏ phiếu', exec: 'Đang ngày', hunter: 'Đang ngày' };
+const PHASE_TXT = { lobby: 'Đang chờ', over: 'Vừa xong ván' };
+const phaseText = r => ((GAMES[r.game] && GAMES[r.game].phaseText) || {})[r.phase] || PHASE_TXT[r.phase] || '';
 let roomsTimer = null, roomsBusy = false;
 async function loadRooms() {
   if (roomsBusy || current !== 'sHome' || document.hidden) return;
@@ -439,8 +471,9 @@ function renderRooms(list) {
     const avs = h('div', 'pr-avs');
     r.players.slice(0, 5).forEach(p => { const a = h('span', 'pr-av' + (p.bot ? ' bot' : ''), p.av || '🙂'); a.title = p.name + (p.bot ? ' (máy)' : ''); avs.append(a); });
     const info = h('div', 'pr-info');
-    info.append(h('b', '', (r.game === 'masoi' ? '🐺 Ma Sói · ' : '🃏 Sâm · ') + 'Phòng của ' + (r.host || '…')));
-    const meta = [`${PHASE_TXT[r.phase] || ''}${r.phase !== 'lobby' && r.gameNo ? ' ván ' + r.gameNo : ''}`, `${r.players.length}/${r.max} người`];
+    const g = GAMES[r.game] || gameOf(null);
+    info.append(h('b', '', `${g.icon} ${g.short || g.name} · ` + 'Phòng của ' + (r.host || '…')));
+    const meta = [`${phaseText(r)}${r.phase !== 'lobby' && r.gameNo ? ' ván ' + r.gameNo : ''}`, `${r.players.length}/${r.max} người`];
     if (r.spectators) meta.push(`👀 ${r.spectators}`);
     info.append(h('small', '', meta.join(' · ')));
     const acts = h('div', 'pr-acts');
@@ -490,8 +523,7 @@ $('btSitLobby').onclick = async () => {
 };
 
 /* ================= tạo phòng / cài đặt phòng ================= */
-const PT_KEYS = { chat: [0, 200, 5], chatDeMult: [1, 5, 1], sam: [0, 200, 5], trang: [0, 200, 5], cong: [0, 100, 1], thoi2: [0, 50, 1] };
-let formPts = { sam: 20, trang: 20, cong: 15, chat: 10, chatDeMult: 2, thoi2: 0 };
+// Mỗi game có khối cài đặt riêng (GAMES[id].form). Cài đặt lần trước nhớ theo game trên máy này.
 let editMode = false;
 function segVal(id) { return $(id).dataset.v; }
 function setSeg(id, v) { const e = $(id); e.dataset.v = String(v); e.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v))); }
@@ -500,77 +532,39 @@ document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e
   setSeg(seg.id, b.dataset.v); Sound.play('select');
   if (seg.id === 'rpSpeed') Replay.speed = +b.dataset.v;
 }));
-function renderSteps() {
-  document.querySelectorAll('.step').forEach(st => {
-    const k = st.dataset.k, [lo, hi, d] = PT_KEYS[k];
-    st.textContent = '';
-    const m = h('button', '', '−'), v = h('span', '', formPts[k]), p = h('button', '', '+');
-    m.onclick = () => { formPts[k] = Math.max(lo, formPts[k] - d); v.textContent = formPts[k]; };
-    p.onclick = () => { formPts[k] = Math.min(hi, formPts[k] + d); v.textContent = formPts[k]; };
-    st.append(m, v, p);
-  });
-}
+const defaultsKey = id => (id === 'sam' ? 'sam_room_defaults' : id + '_defaults');   // giữ tên khoá cũ của Sâm và Ma Sói
 function openCreate(cur) {
   editMode = !!cur;
-  const s = cur || store.json('sam_room_defaults', null) || {};
-  $('fAi').checked = s.ai !== undefined ? s.ai : true;
-  $('fBotChat').checked = s.botChat !== undefined ? s.botChat : true;
-  $('fPrivate').checked = !!s.private;
-  setSeg('fTurn', s.turnMs || 30000);
-  setSeg('fLevel', s.botLevel === 'amateur' ? 'amateur' : 'pro');
-  setSeg('fPause', s.pauseLimitMs !== undefined ? s.pauseLimitMs : 600000);
-  setSeg('fReplay', s.replayPolicy || 'all');
-  formPts = Object.assign({ sam: 20, trang: 20, cong: 15, chat: 10, chatDeMult: 2, thoi2: 0 }, s.points || {});
-  setSeg('fChain', (s.points && s.points.chainMode) || 'last');
-  renderSteps();
-  // chọn game (chỉ khi tạo mới)
-  const gm = editMode ? 'sam' : store.get('sam_game', 'sam') || 'sam';
-  setSeg('fGame', GAMES[gm] ? gm : 'sam');
+  // sửa cài đặt phòng đang ở: đúng game của phòng; tạo mới: game vừa chọn ở trang chủ
+  let gm = editMode ? (S && S.game) : store.get('sam_game', 'sam');
+  if (!GAMES[gm]) gm = gameIds()[0];
+  setSeg('fGame', gm);
   $('gameRow').hidden = editMode;
+  gameIds().forEach(id => GAMES[id].form.load(editMode && id === gm ? cur : (store.json(defaultsKey(id), null) || {})));
   syncGameForm();
-  const ms = store.json('masoi_defaults', null) || {};
-  setSeg('fMsDiscuss', ms.discussMs || 120000);
-  $('fMsReveal').checked = ms.revealRole !== undefined ? ms.revealRole : true;
-  $('fMsBotChat').checked = ms.botChat !== undefined ? ms.botChat : true;
-  $('fMsPrivate').checked = !!ms.private;
   if (editMode) $('createTitle').textContent = 'Cài đặt phòng';
   $('btCreate').textContent = editMode ? 'Lưu cài đặt' : 'Tạo phòng';
   show('sCreate');
 }
-function formSettings() {
-  return {
-    ai: $('fAi').checked, botChat: $('fBotChat').checked, private: $('fPrivate').checked, botLevel: segVal('fLevel'), turnMs: +segVal('fTurn'), pauseLimitMs: +segVal('fPause'), replayPolicy: segVal('fReplay'),
-    points: Object.assign({}, formPts, { chainMode: segVal('fChain') }),
-  };
-}
 function syncGameForm() {
   const gm = segVal('fGame');
-  $('roomForm').hidden = gm !== 'sam';
-  $('msForm').hidden = gm !== 'masoi';
-  if (!editMode) $('createTitle').textContent = 'Tạo phòng ' + (gm === 'masoi' ? 'Ma Sói' : 'Sâm Lốc');
+  gameIds().forEach(id => { $(GAMES[id].form.el).hidden = id !== gm; });
+  if (!editMode && GAMES[gm]) $('createTitle').textContent = 'Tạo phòng ' + GAMES[gm].name;
 }
 $('fGame').addEventListener('click', () => setTimeout(syncGameForm, 0));
 $('btCreate').onclick = async () => {
-  const gm = editMode ? 'sam' : segVal('fGame');
-  if (gm === 'masoi') {
-    const ms = { discussMs: +segVal('fMsDiscuss'), revealRole: $('fMsReveal').checked, botChat: $('fMsBotChat').checked, private: $('fMsPrivate').checked };
-    store.set('masoi_defaults', JSON.stringify(ms)); store.set('sam_game', 'masoi');
-    const n = myName(); if (!n) return show('sHome');
-    const j = await api('create', { name: n, av: myAv, game: 'masoi', settings: ms });
-    if (j.err) return toast(j.err);
-    store.set('sam_role', 'player');
-    return enterRoom(j.code);
-  }
-  if (!editMode) store.set('sam_game', 'sam');
-  const s = formSettings();
-  store.set('sam_room_defaults', JSON.stringify(s));
+  const gm = editMode ? S && S.game : segVal('fGame');
+  if (!GAMES[gm]) return;
+  const s = GAMES[gm].form.read();
+  store.set(defaultsKey(gm), JSON.stringify(s));
   if (editMode) {
     const r = await act('settings', { settings: s });
     if (!r.err) { toast('Đã lưu cài đặt phòng'); showRoomScreen(); }
     return;
   }
+  store.set('sam_game', gm);
   const n = myName(); if (!n) return show('sHome');
-  const j = await api('create', { name: n, av: myAv, settings: s });
+  const j = await api('create', { name: n, av: myAv, game: gm, settings: s });
   if (j.err) return toast(j.err);
   store.set('sam_role', 'player');
   enterRoom(j.code);
@@ -598,7 +592,7 @@ function leftRoom(msg) {
 }
 async function leaveRoom() {
   const inGame = S && !isSpec() && S.phase !== 'lobby' && S.phase !== 'over';
-  if (inGame && !(await confirmBox(S.game === 'masoi' ? 'Rời làng giữa ván? Máy sẽ chơi thay vai của bạn.' : 'Rời phòng giữa ván? Máy sẽ đánh thay bạn tới hết ván.'))) return;
+  if (inGame && !(await confirmBox(gameOf(S).leaveConfirm || 'Rời phòng giữa ván?'))) return;
   await Net.act('leave');
   leftRoom();
 }
@@ -615,8 +609,7 @@ $('btCopy').onclick = async () => {
 
 function showRoomScreen() {
   if (!S) return show('sHome');
-  if (S.game === 'masoi') return show('sMasoi');
-  if (S.phase === 'lobby') show('sLobby'); else show('sGame');
+  show(gameOf(S).screen(S));
 }
 
 /* ---------- chat box (luôn hiện, gõ trực tiếp ở dưới) ---------- */
@@ -704,9 +697,8 @@ function onChatState(first) {
   if (first || last < chatSeen) { chatSeen = last; return; }   // vào lại phòng: không coi tin cũ là tin mới
   const fresh = msgs.filter(m => m.id > chatSeen);
   chatSeen = last;
-  for (const m of fresh) {
-    if (S && S.game === 'sam' && m.kind === 'player' && m.seat >= 0) { taunts[m.seat] = { text: shortText(m.text, 56), until: Date.now() + 3500, chat: true }; setTimeout(() => S && render(), 3600); }
-  }
+  const g = gameOf(S);
+  if (g.onChat) for (const m of fresh) g.onChat(m);
   if (fresh.some(m => m.kind !== 'sys' && m.name !== myChatName())) Sound.play('turn');
 }
 
@@ -742,6 +734,7 @@ $('btCloseSettings').onclick = () => $('settingsSheet').classList.remove('on');
 document.querySelectorAll('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s) s.classList.remove('on'); }));
 
 /* ================= lịch sử & thống kê ================= */
+// Dòng lịch sử: phần chung (biểu tượng game, người chơi, thời gian) ở đây; tiêu đề và cột phải do game vẽ (historyRow).
 async function openHistory() {
   show('sHistory');
   const box = $('histList'); box.textContent = ''; box.append(h('div', 'empty', 'Đang tải…'));
@@ -751,39 +744,39 @@ async function openHistory() {
   if (j.err) return box.append(h('div', 'empty', j.err));
   if (!j.games.length) return box.append(h('div', 'empty', 'Chưa có ván nào.\nChơi xong một ván là lịch sử hiện ở đây.'));
   j.games.forEach(g => {
+    const game = GAMES[g.game] || gameOf(null);
     const it = h('button', 'hitem');
     it.append(h('div', 'av3', g.players.map(p => p.av).join('')));
+    const row = game.historyRow ? game.historyRow(g) : { title: g.title || 'Ván ' + g.no, right: h('div', 'dl', g.win ? 'Thắng' : '') };
     const ti = h('div', 'ti');
-    ti.append(h('b', '', g.title || 'Ván ' + g.no));
+    ti.append(h('b', '', game.icon + ' ' + row.title));
     ti.append(h('small', '', `${new Date(g.endedAt).toLocaleString('vi-VN')} · phòng ${g.room}`));
-    it.append(ti, h('div', 'dl ' + (g.delta > 0 ? 'p' : g.delta < 0 ? 'n' : ''), sc(g.delta)));
-    it.onclick = () => openReplay(g.id);
+    it.append(ti, row.right);
+    if (game.openReplay) it.onclick = () => game.openReplay(g.id);
+    else it.disabled = true;
     box.append(it);
   });
 }
-async function openStats() {
+// Màn thống kê: chọn game (chỉ hiện khi có từ 2 game có thống kê), game tự vẽ số liệu của mình.
+async function openStats(id) {
   show('sStats');
-  const box = $('statsBox'); box.textContent = ''; box.append(h('div', 'empty', 'Đang tải…'));
-  const j = await api('stats');
-  box.textContent = '';
+  const ids = gameIds().filter(k => GAMES[k].renderStats);
+  if (!ids.includes(id)) id = ids.includes(store.get('stats_game', '')) ? store.get('stats_game', '') : ids[0];
+  store.set('stats_game', id);
+  const box = $('statsBox'); box.textContent = '';
   box.append(whoLine());
-  if (j.err) return box.append(h('div', 'empty', j.err));
-  const s = j.stats;
-  if (!s.games) return box.append(h('div', 'empty', 'Chưa có số liệu. Chơi vài ván đã nhé!'));
-  const grid = h('div', 'stats');
-  const tile = (label, val, note, wide) => { const t = h('div', 'st-tile' + (wide ? ' wide' : '')); t.append(h('small', '', label), h('b', '', val)); if (note) t.append(h('em', '', note)); grid.append(t); };
-  tile('Tổng điểm', sc(s.total), `qua ${s.games} ván`, true);
-  tile('Thắng', `${s.wins}`, `${Math.round((s.wins / s.games) * 100)}% số ván`);
-  tile('Chuỗi thắng dài nhất', `${s.bestStreak}`);
-  tile('Ván ngon nhất', sc(s.best));
-  tile('Ván đen nhất', sc(s.worst));
-  tile('Báo Sâm', `${s.samWins}/${s.samCalls}`, 'thành công / lần báo');
-  tile('Bắt Sâm', `${s.samCaught}`);
-  tile('Chặt người khác', `${s.chops}`);
-  tile('Bị chặt', `${s.chopped}`);
-  tile('Cóng', `${s.cong}`);
-  tile('Ăn trắng', `${s.trang}`);
-  box.append(grid);
+  if (ids.length > 1) {
+    const seg = h('div', 'seg stats-game');
+    ids.forEach(k => { const b = h('button', k === id ? 'on' : '', GAMES[k].icon + ' ' + GAMES[k].name); b.onclick = () => openStats(k); seg.append(b); });
+    box.append(seg);
+  }
+  const body = h('div', ''); body.append(h('div', 'empty', 'Đang tải…'));
+  box.append(body);
+  const j = await api('stats', { game: id });
+  body.textContent = '';
+  if (j.err) return body.append(h('div', 'empty', j.err));
+  if (!j.stats || !j.stats.games) return body.append(h('div', 'empty', 'Chưa có số liệu. Chơi vài ván đã nhé!'));
+  GAMES[id].renderStats(body, j.stats);
 }
 
 function whoLine() {

@@ -161,10 +161,19 @@ test('xem lại: chỉ người trong ván; chính sách "bài mình" che bài n
   assert.strictEqual(new Set(seqs).size, seqs.length);
   const rx = await api({ a: 'replay', token: X, game: gameId1 });
   assert.match(rx.err, /không có trong ván/);
+  assert.strictEqual(ra.replay.game, 'sam');
   const h = await api({ a: 'history', token: A });
   assert.strictEqual(h.games.length, 1);
+  assert.strictEqual(h.games[0].game, 'sam', 'mỗi dòng lịch sử ghi rõ game');
+  assert.strictEqual(typeof h.games[0].delta, 'number');
   const st = await api({ a: 'stats', token: B });
   assert.strictEqual(st.stats.games, 1);
+  assert.strictEqual(st.game, 'sam');
+  const st2 = await api({ a: 'stats', token: B, game: 'sam' });
+  assert.deepStrictEqual(st2.stats, st.stats);
+  // game không có thống kê (Ma Sói chưa lưu ván): trả rỗng, không lỗi
+  const st3 = await api({ a: 'stats', token: B, game: 'masoi' });
+  assert.ok(!st3.err && st3.stats === null);
 });
 
 test('mất kết nối giữa lượt: không tự bỏ lượt; chủ phòng mất kết nối thì chuyển quyền', async () => {
@@ -253,6 +262,37 @@ test('khởi động lại server giữa ván: không mất dữ liệu, ván t�
   const ids = hist.games.map(g => g.id);
   assert.strictEqual(new Set(ids).size, ids.length);
   await a2.close(); await b2.close();
+});
+
+test('khởi động lại server: phòng Ma Sói (lớp phòng nền) vẫn còn, kể cả đang giữa ván', async () => {
+  const M = 'e2e-token-MMMMMMMMMMMMMM';
+  const lobby = await api({ a: 'create', token: M, name: 'Mai', av: '🦊', game: 'masoi', settings: { private: true } });
+  const busy = await api({ a: 'create', token: M, name: 'Mai', av: '🦊', game: 'masoi', settings: { private: true } });
+  assert.ok(lobby.code && busy.code);
+  const m1 = new Client(M, 'm1'), m2 = new Client(M, 'm2');
+  await m1.connect(lobby.code); await m2.connect(busy.code);
+  assert.strictEqual(m2.S.game, 'masoi');
+  for (let k = 0; k < 4; k++) assert.ok(!(await m2.act('addBot')).err);
+  assert.ok(!(await m2.act('start')).err);
+  await m2.until(s => s.phase !== 'lobby');
+  const phase = m2.S.phase, gameNo = m2.S.gameNo, names = m2.S.players.map(p => p.name);
+  await m1.close(); await m2.close();
+  await sleep(300);
+  await stopServer('SIGKILL');
+  await startServer();
+  const a = new Client(M, 'm1b'), b = new Client(M, 'm2b');
+  await a.connect(lobby.code); await b.connect(busy.code);
+  assert.ok(!a.gone, 'phòng Ma Sói đang chờ còn sau khi khởi động lại');
+  assert.ok(!b.gone, 'phòng Ma Sói đang chơi còn sau khi khởi động lại');
+  assert.strictEqual(a.S.game, 'masoi');
+  assert.strictEqual(a.S.phase, 'lobby');
+  assert.strictEqual(b.S.gameNo, gameNo);
+  assert.deepStrictEqual(b.S.players.map(p => p.name), names);
+  assert.notStrictEqual(b.S.phase, 'lobby', 'ván đang chơi không bị mất (lúc lưu: ' + phase + ')');
+  // người cuối rời thì phòng đóng ngay, máy chủ trả "gone" thay cho ack: không chờ ack
+  a.act('leave'); b.act('leave');
+  await sleep(200);
+  await a.close(); await b.close();
 });
 
 test('người xem: vào giữa ván, không nhận bài kín, chat được, không thao tác được', async () => {

@@ -31,6 +31,8 @@ class BaseRoom {
     this.seenCids = new Map();
     this.voice = new Map();
     this.outbox = [];
+    // hàng chờ ghi ván xuống store (giống Sâm): game đẩy vào khi bắt đầu ván, mỗi sự kiện, khi hết ván; commit() gửi rồi xoá
+    this.pending = { events: [], gameStart: null, gameEnd: null };
     this.timers = new Set();
     this.closed = false;
   }
@@ -273,7 +275,7 @@ class BaseRoom {
   /* ---------- lưu & gửi ---------- */
   baseSnapshot() {
     return {
-      v: 1, game: this.game, code: this.code, created: this.created, touched: this.touched, settings: this.settings,
+      v: 2, game: this.game, code: this.code, created: this.created, touched: this.touched, settings: this.settings,
       players: this.players, spectators: this.spectators, hostPid: this.hostPid, phase: this.phase, log: this.log,
       gameNo: this.gameNo, chat: this.chat, chatSeq: this.chatSeq,
     };
@@ -290,7 +292,9 @@ class BaseRoom {
   publish() { this.deps.send && this.deps.send(this); this.outbox = []; }
   commit() {
     this.touched = this.now();
-    if (this.deps.store && !this.closed) this.deps.store.commit(this.code, this.snapshot(), { events: [], gameStart: null, gameEnd: null });
+    const extra = this.pending;
+    this.pending = { events: [], gameStart: null, gameEnd: null };
+    if (this.deps.store && !this.closed) this.deps.store.commit(this.code, this.snapshot(), extra);
     this.publish();
   }
   baseView(i, role) {
