@@ -297,4 +297,6 @@ module.exports = {
   rowOf, colOf, at, sideOf, typeOf, other,
   fromFen, toFen, clone, start,
   legalMoves, isLegal, inCheck, makeMove, hash, hasAttackers, perft, findKing,
+  // cho máy chơi (ai.js): sinh nước giả hợp lệ của một quân, xét ô có bị tấn công không, đi/trả trên chính bàn
+  pseudoFrom, attackedBy,
 };

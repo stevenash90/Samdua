@@ -1,14 +1,20 @@
 // Phòng Cờ tướng (và Cờ úp ở bản 3.13): 2 ghế, pha lobby → play → over, đồng hồ do máy chủ giữ.
 // Luật đi quân nằm ở engine.js; phòng lo lượt, đồng hồ, lặp thế, đếm nước không ăn quân, xin hòa / đi lại,
 // rời phòng, xử thắng, lưu ván. Trình duyệt không có engine: máy chủ gửi sẵn nước hợp lệ và chữ ký hiệu.
+// Máy chơi (bản 3.12): lệnh addBot, chế độ "Chơi với máy" (settings.vsBot), máy tìm nước qua ai-worker.js.
 const crypto = require('crypto');
 const C = require('./config');
 const E = require('./engine');
+const AI = require('./ai');
+const Brain = require('./ai-worker');
+const Lines = require('./lines');
 const { notate } = require('./notation');
 const { BaseRoom } = require('../../platform/room-base');
+const { BOT_LIST } = require('../../platform/bots/personas');
 
 const DEFAULT_SETTINGS = () => ({ baseMs: 600000, incMs: 5000, allowUndo: true, botLevel: 'medium', vsBot: false, botChat: true, private: false });
 const LEVELS = ['easy', 'medium', 'hard'];
+const LEVEL_TEXT = { easy: 'Dễ', medium: 'Vừa', hard: 'Khó' };
 function normalizeSettings(s, base) {
   const d = Object.assign(DEFAULT_SETTINGS(), base || {});
   s = s || {};
@@ -44,6 +50,8 @@ function makeRoom(gameId, variant) {
       this.g = null;
       this.lastRed = null;   // ghế cầm Đỏ ván trước (ván sau đổi màu)
       this.clockT = null;
+      this.botKey = null;    // lượt máy đang tìm (g.id:g.seq), để không tìm hai lần một lượt
+      this.botSaidAt = -Infinity;
     }
     get maxPlayers() { return C.MAX_PLAYERS; }
 
@@ -64,6 +72,100 @@ function makeRoom(gameId, variant) {
       this.pending.events.push(ev);
       this.outbox.push(ev);
       return ev;
+    }
+
+    /* ---------- máy chơi ---------- */
+    botSeat() { return this.players.findIndex(p => p.bot); }
+    addBot(level) {
+      if (LEVELS.includes(level)) this.settings.botLevel = level;
+      const used = this.players.map(p => p.name);
+      const free = BOT_LIST.filter(x => !used.includes(x[0]));
+      const [nm, av, gender] = free[crypto.randomInt(free.length)];
+      this.addBotPlayer(nm, av, gender);
+      this.log = `${nm} (máy ${LEVEL_TEXT[this.settings.botLevel]}) vào phòng`;
+    }
+    // máy nói một câu (tắt được bằng botChat), tối đa một câu mỗi BOT_CHAT_GAP_MS
+    botSay(kind, vars, delay = 900) {
+      const k = this.botSeat();
+      if (k < 0 || !this.settings.botChat) return;
+      if (this.now() - this.botSaidAt < C.BOT_CHAT_GAP_MS) return;
+      const p = this.players[k];
+      const text = Lines.line(p.name, kind, vars);
+      if (!text) return;
+      this.botSaidAt = this.now();
+      this.later(delay, () => {
+        if (this.players[k] !== p) return;
+        this.addChat({ kind: 'player', bot: true, name: p.name, av: p.av, seat: k, text, ch: 'all' });
+        this.publish();
+      });
+    }
+    // Tới lượt máy thì gửi thế cờ cho ai-worker; có kết quả thì đi (nếu ván vẫn ở đúng lượt đó).
+    botCheck() {
+      const g = this.g;
+      if (this.closed || this.phase !== 'play' || !g || g.clock.frozen) return;
+      const k = this.toMove(), p = this.players[k];
+      if (!p || !p.bot) return;
+      const key = g.id + ':' + g.seq;
+      if (this.botKey === key) return;
+      this.botKey = key;
+      const cl = this.clockLeft();
+      const left = cl.first && cl.first.seat === k ? cl.first.left : cl.left[k];
+      const level = left < C.BOT_LOW_MS ? 'easy' : this.settings.botLevel;
+      const seen = {};
+      for (const x of g.reps) seen[x.h] = (seen[x.h] || 0) + 1;
+      const timeMs = Math.max(300, Math.min(C.AI_MAX_MS, left - 3000));
+      const t0 = this.now(), pos = this.pos();
+      const fallback = () => AI.search(pos, Object.assign({}, C.AI_LEVELS.easy, { seen, timeMs: 1000 }));
+      Brain.think(pos, level, { seen, timeMs })
+        .catch(e => { this.deps.log && this.deps.log('ai error', this.code, e && e.message); return fallback(); })
+        .then(res => {
+          if (this.closed) return;
+          this.later(C.BOT_MIN_MS - (this.now() - t0), () => this.botPlay(key, k, res));
+        });
+    }
+    botPlay(key, k, res) {
+      const g = this.g;
+      if (this.botKey !== key || this.phase !== 'play' || !g || g.id + ':' + g.seq !== key) return;
+      this.botKey = null;
+      if (!res || !E.isLegal(this.pos(), res)) res = E.legalMoves(this.pos())[0];   // không bao giờ xảy ra: phòng hờ
+      if (!res) return;
+      const cap = this.pos().board[res.to];
+      const r = this.move(k, res.from, res.to);
+      if (!r.err && this.phase === 'play') {
+        if (cap && E.typeOf(cap) === 'R') this.botSay('capR');
+        else if (E.inCheck(this.pos(), this.g.pos.turn)) this.botSay('check');
+      }
+      this.commit();
+    }
+    // Máy trả lời lời xin của người: đi lại thì luôn đồng ý; hòa thì đồng ý khi tự thấy kém hơn 2 Tốt và ván đã qua 40 lượt.
+    botAnswer(kind) {
+      const g = this.g, k = this.botSeat();
+      if (k < 0 || !g.offer || g.offer.by === k) return;
+      let ok = true;
+      if (kind === 'draw') {
+        ok = g.moves.length > C.BOT_DRAW_PLY && AI.evaluate(this.pos(), this.sideOfSeat(k)) < C.BOT_DRAW_EVAL;
+      }
+      this.offer(k, kind, ok ? 'accept' : 'decline');
+    }
+    onChat(e) {
+      const k = this.botSeat();
+      if (k < 0 || e.seat === k || e.kind === 'sys') return;
+      const name = this.players[k].name;
+      if (Lines.calls(name, e.text) || Math.random() < 0.3) this.botSay('reply', { speaker: e.name }, 1500);
+    }
+    commit() {
+      super.commit();
+      this.botCheck();
+    }
+    // "Chơi với máy": người đầu tiên vào phòng thì thêm máy và bắt đầu ván ngay. Máy chủ gán cài đặt trước khi gọi addHuman.
+    addHuman(token, name, av, opt) {
+      const p = super.addHuman(token, name, av, opt);
+      if (this.settings.vsBot && this.players.length === 1 && this.phase === 'lobby') {
+        this.settings.private = true;
+        this.addBot(this.settings.botLevel);
+        this.startGame();
+      }
+      return p;
     }
 
     /* ---------- bắt đầu ván ---------- */
@@ -90,6 +192,7 @@ function makeRoom(gameId, variant) {
       this.emit('start', { red });
       this.log = `Ván ${this.g.no}: ${this.players[red].name} cầm Đỏ đi trước`;
       this.schedule();
+      this.botSay('start');
     }
 
     /* ---------- đồng hồ ---------- */
@@ -237,6 +340,9 @@ function makeRoom(gameId, variant) {
       this.log = winner >= 0 ? `${this.players[winner] ? this.players[winner].name : '?'} thắng (${why})` : `Hòa (${why})`;
       if (g.result.void) this.log += ' · ván không tính';
       this.sysChat('🏁 ' + this.log);
+      this.botKey = null;
+      const k = this.botSeat();
+      if (k >= 0 && winner >= 0 && reason !== 'leave') this.botSay(winner === k ? 'win' : 'lose', {}, 1500);
     }
 
     /* ---------- xin hòa / đi lại ---------- */
@@ -258,6 +364,7 @@ function makeRoom(gameId, variant) {
         g.offer = { kind, by: i, ply: g.moves.length };
         this.outbox.push({ type: 'offer', kind, by: i });
         this.log = `${this.players[i].name} xin ${kind === 'draw' ? 'hòa' : 'đi lại'}`;
+        if (this.players[opp].bot) this.botAnswer(kind);   // máy trả lời ngay
         return {};
       }
       if (!cur || cur.kind !== kind) return { err: 'Không có lời xin nào' };
@@ -299,10 +406,18 @@ function makeRoom(gameId, variant) {
       const idle = this.phase === 'lobby' || this.phase === 'over';
       switch (a) {
         case 'chat': return this.userChat(me.pid, 'player', me.name, me.av, i, msg.text);
+        case 'addBot': {
+          if (!isHost || !idle) return { err: 'Không thêm máy được lúc này' };
+          if (this.players.length >= C.MAX_PLAYERS) return { err: 'Phòng đã đủ 2 người' };
+          if (msg.level !== undefined && !LEVELS.includes(msg.level)) return { err: 'Mức máy không hợp lệ' };
+          this.addBot(msg.level);
+          return {};
+        }
         case 'settings': {
           if (!isHost) return { err: 'Chỉ chủ phòng mới đổi được' };
           if (!idle) {
             if (msg.settings && msg.settings.private !== undefined) this.settings.private = !!msg.settings.private;
+            if (msg.settings && msg.settings.botChat !== undefined) this.settings.botChat = !!msg.settings.botChat;
             return {};
           }
           this.settings = normalizeSettings(msg.settings, this.settings);
@@ -429,4 +544,4 @@ function makeRoom(gameId, variant) {
   return Room;
 }
 
-module.exports = { makeRoom, normalizeSettings, DEFAULT_SETTINGS, REASON_TEXT, PIECE_NAME, toEngine, fromEngine };
+module.exports = { makeRoom, normalizeSettings, DEFAULT_SETTINGS, REASON_TEXT, PIECE_NAME, LEVEL_TEXT, toEngine, fromEngine };

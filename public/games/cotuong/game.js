@@ -7,6 +7,7 @@ const CT = (() => {
   const CELL = 40, PAD = 26, W = PAD * 2 + CELL * 8, HH = PAD * 2 + CELL * 9, R = 17;
   const HAN = { K: '帥', A: '仕', B: '相', R: '俥', C: '炮', N: '傌', P: '兵', k: '將', a: '士', b: '象', r: '車', c: '砲', n: '馬', p: '卒' };
   const VIET = { K: 'Tg', A: 'S', B: 'T', R: 'X', C: 'P', N: 'M', P: 'B' };
+  const LEVEL = { easy: 'Dễ', medium: 'Vừa', hard: 'Khó' };
   const NAME = { K: 'Tướng', A: 'Sĩ', B: 'Tượng', R: 'Xe', C: 'Pháo', N: 'Mã', P: 'Tốt' };
   const REASON = {
     mate: 'chiếu bí', stalemate: 'hết nước đi', time: 'hết giờ', resign: 'đầu hàng', leave: 'rời phòng', abandon: 'vắng quá lâu',
@@ -104,8 +105,13 @@ const CT = (() => {
         c.append(h('span', 'ct-av', p.av || '🙂'), h('b', '', p.name));
         const tags = [];
         if (k === S.host) tags.push('Chủ phòng');
+        if (p.bot) tags.push('🤖 Máy ' + LEVEL[S.settings.botLevel]);
         if (!p.online) tags.push('mất kết nối');
         c.append(h('small', '', tags.join(' · ')));
+        if (p.bot && S.you === S.host && S.role !== 'spec') {
+          const out = h('button', 'btn slim', 'Mời ra'); out.onclick = () => act('kick', { idx: k });
+          c.append(out);
+        }
       } else {
         c.append(h('span', 'ct-av', '🪑'), h('b', '', 'Ghế trống'), h('small', '', 'Gửi link mời cho bạn'));
       }
@@ -113,6 +119,16 @@ const CT = (() => {
     }
     box.append(seats);
     const st = S.settings;
+    if (S.you === S.host && S.role !== 'spec' && S.players.length < 2) {
+      // chưa có đối thủ: chủ phòng thêm máy
+      const row = h('div', 'ct-addbot');
+      row.append(h('small', 'muted', 'Hoặc chơi với máy:'));
+      for (const lv of ['easy', 'medium', 'hard']) {
+        const b = h('button', 'btn slim', '🤖 ' + LEVEL[lv]); b.onclick = () => act('addBot', { level: lv });
+        row.append(b);
+      }
+      box.append(row);
+    }
     box.append(h('p', 'muted center', `⏱ ${st.baseMs / 60000} phút + ${st.incMs / 1000} giây mỗi nước · ${st.allowUndo ? 'cho xin đi lại' : 'không xin đi lại'} · màu quân bốc ngẫu nhiên, ván sau đổi màu`));
     const host = S.you === S.host && S.role !== 'spec';
     if (host) {
@@ -206,7 +222,7 @@ const CT = (() => {
       const who = h('div', 'who');
       who.append(h('span', 'ct-av', p ? p.av || '🙂' : '🪑'));
       const nm = h('div', 'ct-nm');
-      nm.append(h('b', '', p ? p.name : '(đã rời)'), h('small', '', (side === 'r' ? 'Đỏ' : 'Đen') + (p && !p.online ? ' · mất kết nối' : '')));
+      nm.append(h('b', '', p ? p.name : '(đã rời)'), h('small', '', (side === 'r' ? 'Đỏ' : 'Đen') + (p && p.bot ? ' · 🤖 ' + LEVEL[S.settings.botLevel] : '') + (p && !p.online ? ' · mất kết nối' : '')));
       who.append(nm);
       // quân của đối thủ mà người này đã ăn
       const caps = h('div', 'caps');
@@ -330,6 +346,9 @@ const CT = (() => {
       if (g.away[opp] * 1000 >= g.claimMs) btn('🏆 Xử thắng (đối thủ vắng quá 60 giây)', 'gold', () => act('claim'));
       btn('🏳️ Đầu hàng', 'red', async () => { if (await confirmBox('Đầu hàng ván này?')) act('resign'); });
     }
+    if (S && S.you === S.host && S.role !== 'spec' && S.players.some(p => p.bot)) {
+      btn(S.settings.botChat ? '🔇 Tắt máy nói chuyện' : '💬 Bật máy nói chuyện', '', () => act('settings', { settings: { botChat: !S.settings.botChat } }));
+    }
     btn(glyph === 'han' ? 'Đổi sang chữ Việt (Tg, S, T, X, P, M, B)' : 'Đổi sang chữ Hán (帥 將 車 馬…)', '', toggleGlyph);
     btn('Rời phòng', '', () => leaveRoom());
     $('ctMenu').classList.add('on');
@@ -405,8 +424,7 @@ const CT = (() => {
     tile('Tỉ lệ thắng', s.games ? Math.round((s.wins / s.games) * 100) + '%' : '–');
     tile('Chuỗi thắng dài nhất', `${s.bestStreak}`);
     tile('Cầm Đỏ', `${s.redWins}/${s.asRed}`, 'thắng / số ván');
-    const lv = { easy: 'Dễ', medium: 'Vừa', hard: 'Khó' };
-    for (const k of ['easy', 'medium', 'hard']) { const b = s.bot[k] || [0, 0]; tile('Thắng máy ' + lv[k], `${b[0]}/${b[1]}`); }
+    for (const k of ['easy', 'medium', 'hard']) { const b = s.bot[k] || [0, 0]; tile('Thắng máy ' + LEVEL[k], `${b[0]}/${b[1]}`); }
     box.append(grid);
   }
 
@@ -421,12 +439,21 @@ GAMES.cotuong = {
   form: {
     el: 'ctForm',
     load(s) {
+      // sửa cài đặt phòng đang ở thì không đổi đối thủ (thêm / mời máy ra ở phòng chờ)
+      $('ctOppRow').hidden = editMode;
+      setSeg('fCtOpp', s.vsBot && s.botLevel ? s.botLevel : 'human');
+      $('fCtBotChat').checked = s.botChat !== undefined ? !!s.botChat : true;
       setSeg('fCtBase', s.baseMs || 600000);
       setSeg('fCtInc', s.incMs !== undefined ? s.incMs : 5000);
       $('fCtUndo').checked = s.allowUndo !== undefined ? s.allowUndo : true;
       $('fCtPrivate').checked = !!s.private;
     },
-    read: () => ({ baseMs: +segVal('fCtBase'), incMs: +segVal('fCtInc'), allowUndo: $('fCtUndo').checked, private: $('fCtPrivate').checked }),
+    read() {
+      const opp = segVal('fCtOpp'), bot = opp !== 'human';
+      const s = { baseMs: +segVal('fCtBase'), incMs: +segVal('fCtInc'), allowUndo: $('fCtUndo').checked, private: $('fCtPrivate').checked, botChat: $('fCtBotChat').checked, vsBot: bot };
+      if (bot) s.botLevel = opp;
+      return s;
+    },
   },
   onState: CT.onState,
   leave: CT.leave,

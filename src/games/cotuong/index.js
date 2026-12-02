@@ -2,13 +2,14 @@
 const C = require('./config');
 const room = require('./room');
 const history = require('./history');
+const Brain = require('./ai-worker');
 
 module.exports = {
   id: 'cotuong',
   name: 'Cờ tướng',
   minPlayers: C.MIN_PLAYERS,
   maxPlayers: C.MAX_PLAYERS,
-  bots: false,                // máy chơi có ở bản 3.12
+  bots: true,
   spectators: true,
   Room: room.makeRoom('cotuong', 'standard'),
   normalizeSettings: room.normalizeSettings,
@@ -17,4 +18,5 @@ module.exports = {
   summarize: history.summarize,
   stats: history.stats,
   replay: history.replay,
+  health: Brain.stats,        // /health?key=…: lượt tìm đang chờ, thời gian tìm trung bình từng mức
 };

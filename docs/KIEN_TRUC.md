@@ -29,8 +29,11 @@ src/
     cotuong/                  ── CỜ TƯỚNG / CỜ ÚP ── (kế thừa platform/room-base.js)
       engine.js               luật thuần: thế cờ, sinh nước, chiếu, băm thế cờ (Zobrist), perft
       notation.js             ký hiệu nước đi kiểu Việt ("Pháo 2 bình 5")
-      room.js                 makeRoom(gameId, variant): 2 ghế, đồng hồ, xin hòa / đi lại, lặp thế, xử thắng, lưu ván
-      history.js config.js    lịch sử / thống kê / xem lại; quỹ giờ, thời hạn
+      room.js                 makeRoom(gameId, variant): 2 ghế, đồng hồ, xin hòa / đi lại, lặp thế, xử thắng, lưu ván, máy chơi
+      ai.js                   máy: search(pos, opts) alpha-beta đào sâu dần, dừng theo số nút (Dễ / Vừa / Khó trong config.js)
+      ai-worker.js            chạy ai.js trong một worker_threads dùng chung, hàng chờ lần lượt, trần 5 giây; CT_AI_SYNC=1 chạy thẳng (test)
+      lines.js                câu thoại máy trên bàn cờ (bộ câu chung + nhóm start / win / lose / reply của nhân vật)
+      history.js config.js    lịch sử / thống kê / xem lại; quỹ giờ, thời hạn, số nút của máy
       index.js                mô tả game
     masoi/                    ── GAME MA SÓI ── (kế thừa platform/room-base.js)
       roles.js                vai & chia vai theo số người
@@ -51,6 +54,7 @@ public/
 test/
   platform/                   test nền tảng
   games/sam/                  test luật, máy, phòng Sâm
+  games/cotuong/              test engine, ký hiệu, phòng, máy (ai.test.js: chiếu bí 1–2 nước, Khó thắng Dễ; bot.test.js: máy trong phòng)
   e2e/                        test máy chủ thật qua WebSocket
 ```
 
@@ -116,8 +120,20 @@ Cài đặt tạo phòng lần trước nhớ theo game (`sam_room_defaults`, `<
 - ~~Thống kê & lịch sử: cột `game` trong bảng `games`, mỗi game tự tóm tắt / thống kê / xem lại.~~ (xong ở v3.9)
 - ~~Cờ tướng: engine luật + ký hiệu nước đi (`src/games/cotuong/engine.js`, `notation.js`).~~ (xong ở v3.10, chưa đăng ký game)
 - ~~Cờ tướng: phòng + bàn cờ, chơi giữa hai người.~~ (xong ở v3.11)
-- Cờ tướng và Cờ úp: máy (v3.12), Cờ úp (v3.13).
+- ~~Cờ tướng: máy chơi (Dễ / Vừa / Khó), "Chơi với máy" từ form tạo phòng.~~ (xong ở v3.12; cần đo thời gian tìm thật trên Render qua `/health?key=…` → `games.cotuong.levels`, chậm thì giảm `CT_AI_*_NODES`)
+- Cờ úp (v3.13).
 - Chuyển `games/sam/room.js` sang kế thừa `src/platform/room-base.js` như Ma Sói (hiện Sâm vẫn tự chứa phần chung).
 - `style.css`: tách phần bàn/lá bài sang `public/games/sam/game.css`.
 - Lưu ván Ma Sói (đã có đường lưu qua `this.pending`, Ma Sói chưa dùng).
 - Nạp `game.js` theo game của phòng (hiện nạp hết).
+
+## Máy chơi cờ tướng (v3.12)
+
+- **Tìm nước:** `ai.js` là hàm thuần, chỉ đọc `pos.board` / `pos.turn`. Negamax alpha-beta, đào sâu dần, sắp nước ăn quân (MVV-LVA) và nước sát thủ trước, tìm tiếp nước ăn quân ở lá, đang bị chiếu thì tìm thêm một lớp (để thấy chiếu bí). Điểm thế cờ = giá trị quân + bảng vị trí, cập nhật khi đi / trả trên chính bàn. Hết nước (bị chiếu hay không) là thua.
+- **Giới hạn:** dừng theo số nút (`CT_AI_EASY_NODES` 2.000 + 30% chọn ngẫu nhiên trong nhóm tốt nhất, `CT_AI_MEDIUM_NODES` 20.000, `CT_AI_HARD_NODES` 120.000), trần thời gian `CT_AI_MAX_MS` 5 giây. Đo trên máy dev: Khó khoảng 0,25 giây mỗi nước.
+- **Lặp thế:** phòng gửi số lần xuất hiện của từng mã băm trong ván (`seen`). Nước dẫn tới lần thứ 3: đang chiếu thì coi như thua (chiếu dai), không thì hòa (điểm 0).
+- **Trong phòng:** `commit()` của phòng cờ gọi `botCheck()`: tới lượt máy thì gửi thế cờ cho worker, có kết quả thì đi sau ít nhất `CT_BOT_MIN_MS` (700 ms), chỉ khi ván vẫn ở đúng lượt đó (`g.id:g.seq`). Đồng hồ của máy chạy như người; còn dưới 10 giây thì dùng mức Dễ. Đồng hồ đứng (sau khởi động lại) thì máy chờ.
+- **Lời xin:** máy luôn cho đi lại; nhận hòa khi đã qua 40 lượt và tự đánh giá kém hơn 2 Tốt; máy không bao giờ xin hòa.
+- **Chat:** bắt đầu, chiếu, ăn Xe, thắng, thua, đáp lời; tối đa một câu mỗi 20 giây; tắt bằng `botChat` (đổi được cả lúc đang chơi).
+- **"Chơi với máy":** form tạo phòng có mục Đối thủ. Chọn máy thì `settings.vsBot` bật; `addHuman` của phòng thấy người đầu tiên vào thì tự thêm máy, ép phòng riêng tư và bắt đầu ván. Ở phòng chờ, chủ phòng thêm máy bằng lệnh `addBot {level}` và mời ra bằng `kick`.
+- **/health?key=…:** game nào khai báo `health()` trong `index.js` thì số liệu nằm ở `games.<id>`; cờ tướng trả `{ pending, worker, levels: { easy|medium|hard: { n, avgMs, maxMs } } }`.
