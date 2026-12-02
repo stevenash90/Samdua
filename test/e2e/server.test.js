@@ -432,6 +432,42 @@ test('tài khoản: đăng ký, chơi ở máy 1, đăng nhập máy 2 thấy l�
   await p1.close(); await p2.close();
 });
 
+test('Cờ tướng chơi với máy: tạo phòng là vào ván, máy (qua worker) đi lại, đầu hàng thì ván tính riêng, /health có số liệu máy', async () => {
+  const V = 'e2e-token-VVVVVVVVVVVVVV';
+  const { code } = await api({ a: 'create', token: V, name: 'Vy', av: '🐰', game: 'cotuong', settings: { vsBot: true, botLevel: 'easy', baseMs: 300000 } });
+  assert.ok(code);
+  const v = new Client(V, 'v');
+  await v.connect(code);
+  assert.strictEqual(v.S.phase, 'play');
+  assert.strictEqual(v.S.settings.private, true);
+  assert.ok(v.S.players.some(x => x.bot), 'có máy');
+  // đi 3 nước của mình, mỗi lần chờ máy đáp lại
+  for (let k = 0; k < 3; k++) {
+    await v.until(s => s.g.legal.length > 0, 10000);
+    const [from, to] = v.S.g.legal[0];
+    const ply = v.S.g.ply;
+    assert.ok(!(await v.act('move', { from, to })).err);
+    await v.until(s => s.g.ply >= ply + 2 || s.phase !== 'play', 10000);
+  }
+  assert.ok(v.S.g.moves.length >= 6);
+  assert.ok(!(await v.act('resign')).err);
+  await v.until(s => s.phase === 'over');
+  assert.strictEqual(v.S.g.result.vsBot, true);
+  assert.strictEqual(v.S.g.result.botLevel, 'easy');
+  const h = await (await fetch(BASE + '/health?key=e2e-health-key')).json();
+  assert.ok(h.games && h.games.cotuong, '/health có số liệu máy cờ tướng');
+  assert.ok(h.games.cotuong.levels.easy.n >= 3);
+  assert.strictEqual(h.games.cotuong.pending, 0);
+  assert.strictEqual((await (await fetch(BASE + '/health')).json()).games, undefined, 'công khai không lộ số liệu');
+  await sleep(300);
+  const st = await api({ a: 'stats', token: V, game: 'cotuong' });
+  assert.strictEqual(st.stats.games, 0, 'ván với máy không tính vào ván với người');
+  assert.strictEqual(st.stats.bot.easy[1], 1);
+  v.act('leave');
+  await sleep(200);
+  await v.close();
+});
+
 test('health check: công khai chỉ có trạng thái, chi tiết cần khoá (F-11)', async () => {
   const h = await (await fetch(BASE + '/health')).json();
   assert.strictEqual(h.ok, true);

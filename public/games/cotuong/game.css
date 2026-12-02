@@ -90,3 +90,11 @@ body.reduce .ct-pc.check .ct-disc{animation:none}
 .ct-rp-head{margin:6px 0}
 .ct-rp-info{text-align:center;font-weight:700;margin:6px 0}
 .ct-rp-ctl{display:flex;justify-content:center;gap:10px;margin-bottom:8px}
+/* phòng chờ: thêm máy (3.12) */
+.ct-addbot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin:10px 0}
+.ct-addbot small{width:100%;text-align:center}
+.ct-seat .btn.slim{margin-top:4px;padding:4px 12px;font-size:12px}
+/* form: hàng "Đối thủ" 4 nút, xếp dưới chữ cho vừa màn 360 px */
+#ctOppRow{flex-direction:column;align-items:stretch;gap:8px}
+#ctOppRow .seg{display:flex}
+#ctOppRow .seg button{flex:1;white-space:nowrap;padding-left:4px;padding-right:4px}

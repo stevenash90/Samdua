@@ -383,6 +383,8 @@ function handleHttp(req, res) {
         news: News.status(), turn: ICE.status(), turnEnv: ICE.envNames(), ipFrom: ipSources(), rooms: rooms.size,
         sockets: [...sockets.values()].reduce((s, x) => s + x.size, 0), wsIps: ipConns.size, lastStoreError: store.lastError,
       });
+      // số liệu riêng của từng game (vd máy chơi cờ tướng: lượt tìm đang chờ, thời gian tìm trung bình)
+      for (const g of Object.values(Games.GAMES)) if (typeof g.health === 'function') (body.games || (body.games = {}))[g.id] = g.health();
     }
     store.ping().then(() => (body.db = 'ok'), e => { body.db = detail ? 'error: ' + e.message : 'error'; body.ok = false; }).finally(() => {
       res.writeHead(body.ok ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
