@@ -17,7 +17,7 @@ const $ = id => document.getElementById(id);
 const GAMES = {};
 const gameOf = s => GAMES[s && s.game] || GAMES.sam;
 const gameIds = () => Object.keys(GAMES);
-const APP_VERSION = '3.13.0';
+const APP_VERSION = '3.14.0';
 function showUpdateBar() {
   if (document.querySelector('.update-bar')) return;
   const b = document.createElement('div'); b.className = 'update-bar';

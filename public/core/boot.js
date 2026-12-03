@@ -22,3 +22,8 @@ window.addEventListener('resize', () => { if (S && current === 'sGame') { render
   if (j.code) enterRoom(j.code);
   else { if (qRoom) toast(j.err || 'Không vào được phòng'); store.set('sam_room', ''); history.replaceState(null, '', location.pathname); }
 })();
+
+// PWA (3.14): đăng ký service worker để cài được lên màn hình chính. Chỉ chạy trên https hoặc localhost.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}

@@ -113,6 +113,13 @@ Cài đặt tạo phòng lần trước nhớ theo game (`sam_room_defaults`, `<
 1. Tạo `src/games/<id>/` theo mẫu `sam/` (giữ đúng hợp đồng ở trên), thêm vào `src/games/index.js`.
 2. Tạo `public/games/<id>/game.js`; khi có từ 2 game trở lên, `index.html` nạp `game.js` theo game của phòng (bước tiếp theo của lộ trình).
 3. Test ở `test/games/<id>/`, thêm vào lệnh `npm test` nếu dùng thư mục mới (mặc định đã quét `test/games/*/`).
+4. Thêm CSS/JS mới của game vào danh sách `PRECACHE` trong `public/sw.js` (test `test/platform/pwa.test.js` báo nếu quên).
+
+## Cài lên điện thoại (PWA, v3.14)
+
+- `public/manifest.webmanifest` + icon ở `public/icons/` (192, 512, maskable 512, apple-touch-icon 180): cài được lên màn hình chính, mở toàn màn hình như app.
+- `public/sw.js` (service worker, đăng ký ở cuối `core/boot.js`): cài sẵn CSS/JS có `?v=` và trang `offline.html`; ảnh, âm thanh lưu dần khi dùng (tối đa 400 file). **Không** đụng tới `/api`, `/health`, WebSocket; trang chính luôn lấy từ mạng nên không bao giờ kẹt bản cũ.
+- **Mỗi lần lên phiên bản**: đổi `VERSION` trong `public/sw.js` cùng `package.json`, `APP_VERSION` trong `core/app.js` và `?v=` trong `index.html` (test kiểm tra khớp nhau). Bộ cài sẵn của bản cũ tự xoá khi bản mới kích hoạt.
 
 ## Lộ trình còn lại
 
