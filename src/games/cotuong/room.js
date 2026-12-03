@@ -15,8 +15,10 @@ const { BOT_LIST } = require('../../platform/bots/personas');
 const DEFAULT_SETTINGS = () => ({ baseMs: 600000, incMs: 5000, allowUndo: true, botLevel: 'medium', vsBot: false, botChat: true, private: false });
 const LEVELS = ['easy', 'medium', 'hard'];
 const LEVEL_TEXT = { easy: 'Dễ', medium: 'Vừa', hard: 'Khó' };
-function normalizeSettings(s, base) {
+// variant 'up' (Cờ úp): không có xin đi lại (lật quân rồi không rút lại được thông tin)
+function normalizeSettings(s, base, variant) {
   const d = Object.assign(DEFAULT_SETTINGS(), base || {});
+  if (variant === 'up') { s = Object.assign({}, s, { allowUndo: false }); d.allowUndo = false; }
   s = s || {};
   const pick = (v, list, dv) => (list.includes(+v) ? +v : dv);
   const bool = (v, dv) => (v !== undefined ? !!v : !!dv);
@@ -38,15 +40,32 @@ const REASON_TEXT = {
 const PIECE_NAME = { K: 'Tướng', A: 'Sĩ', B: 'Tượng', N: 'Mã', R: 'Xe', C: 'Pháo', P: 'Tốt' };
 
 // thế cờ lưu trong g (JSON) ↔ thế cờ của engine
-const toEngine = p => ({ board: p.board.slice(), turn: p.turn, down: new Set(p.down || []) });
-const fromEngine = p => ({ board: p.board.slice(), turn: p.turn, down: [...p.down] });
+const toEngine = p => { const e = { board: p.board.slice(), turn: p.turn, down: new Set(p.down || []) }; if (p.coup) e.coup = true; return e; };
+const fromEngine = p => { const j = { board: p.board.slice(), turn: p.turn, down: [...p.down] }; if (p.coup) j.coup = true; return j; };
+// Cờ úp: quân bị ăn lúc đang úp lưu là "?" + quân thật, chỉ bên ăn được thấy quân thật
+const capReal = q => (q[0] === '?' ? q[1] : q);
+// giá trị trung bình dùng cho quân úp (khớp bảng giá trị của ai.js)
+const AVG_VAL = { A: 200, B: 200, N: 400, R: 900, C: 450, P: 100 };
+const POOL = { A: 2, B: 2, N: 2, R: 2, C: 2, P: 5 };
+
+// Cờ úp: xáo 15 quân mỗi bên (crypto.randomInt) vào 15 ô xuất phát của bên đó. Trả { ô: quân thật }.
+function shuffleHidden(pos) {
+  const hidden = {};
+  for (const side of ['r', 'b']) {
+    const squares = [...pos.down].filter(sq => E.sideOf(pos.board[sq]) === side).sort((a, b) => a - b);
+    const pieces = squares.map(sq => pos.board[sq]);
+    for (let k = pieces.length - 1; k > 0; k--) { const j = crypto.randomInt(k + 1); [pieces[k], pieces[j]] = [pieces[j], pieces[k]]; }
+    squares.forEach((sq, k) => { hidden[sq] = pieces[k]; });
+  }
+  return hidden;
+}
 
 function makeRoom(gameId, variant) {
   class Room extends BaseRoom {
     constructor(code, deps) {
       super(code, deps, gameId);
       this.variant = variant;
-      this.settings = DEFAULT_SETTINGS();
+      this.settings = normalizeSettings({}, null, variant);
       this.g = null;
       this.lastRed = null;   // ghế cầm Đỏ ván trước (ván sau đổi màu)
       this.clockT = null;
@@ -115,8 +134,9 @@ function makeRoom(gameId, variant) {
       for (const x of g.reps) seen[x.h] = (seen[x.h] || 0) + 1;
       const timeMs = Math.max(300, Math.min(C.AI_MAX_MS, left - 3000));
       const t0 = this.now(), pos = this.pos();
-      const fallback = () => AI.search(pos, Object.assign({}, C.AI_LEVELS.easy, { seen, timeMs: 1000 }));
-      Brain.think(pos, level, { seen, timeMs })
+      const downVal = g.hidden ? this.downValues(k) : null;
+      const fallback = () => AI.search(pos, Object.assign({}, C.AI_LEVELS.easy, { seen, timeMs: 1000, downVal }));
+      Brain.think(pos, level, { seen, timeMs, downVal })
         .catch(e => { this.deps.log && this.deps.log('ai error', this.code, e && e.message); return fallback(); })
         .then(res => {
           if (this.closed) return;
@@ -129,9 +149,11 @@ function makeRoom(gameId, variant) {
       this.botKey = null;
       if (!res || !E.isLegal(this.pos(), res)) res = E.legalMoves(this.pos())[0];   // không bao giờ xảy ra: phòng hờ
       if (!res) return;
-      const cap = this.pos().board[res.to];
+      const before = this.g.caps.r.length + this.g.caps.b.length;
       const r = this.move(k, res.from, res.to);
       if (!r.err && this.phase === 'play') {
+        const caps = this.g.caps.r.concat(this.g.caps.b);
+        const cap = caps.length > before ? capReal(this.g.caps[this.sideOfSeat(k) === 'r' ? 'b' : 'r'].slice(-1)[0]) : null;
         if (cap && E.typeOf(cap) === 'R') this.botSay('capR');
         else if (E.inCheck(this.pos(), this.g.pos.turn)) this.botSay('check');
       }
@@ -143,7 +165,7 @@ function makeRoom(gameId, variant) {
       if (k < 0 || !g.offer || g.offer.by === k) return;
       let ok = true;
       if (kind === 'draw') {
-        ok = g.moves.length > C.BOT_DRAW_PLY && AI.evaluate(this.pos(), this.sideOfSeat(k)) < C.BOT_DRAW_EVAL;
+        ok = g.moves.length > C.BOT_DRAW_PLY && AI.evaluate(this.pos(), this.sideOfSeat(k), g.hidden ? this.downValues(k) : null) < C.BOT_DRAW_EVAL;
       }
       this.offer(k, kind, ok ? 'accept' : 'decline');
     }
@@ -173,11 +195,11 @@ function makeRoom(gameId, variant) {
       this.gameNo++;
       const red = this.lastRed === null ? crypto.randomInt(2) : 1 - this.lastRed;   // ván đầu bốc ngẫu nhiên, sau đó đổi màu
       this.lastRed = red;
-      const start = E.start();
+      const start = this.variant === 'up' ? E.startCoup() : E.start();
       const ms = this.settings.baseMs;
       this.g = {
         id: crypto.randomBytes(6).toString('hex'), no: this.gameNo, variant: this.variant, red,
-        startedAt: this.now(), start: fromEngine(start), pos: fromEngine(start), hidden: null,
+        startedAt: this.now(), start: fromEngine(start), pos: fromEngine(start), hidden: this.variant === 'up' ? shuffleHidden(start) : null,
         moves: [], caps: { r: [], b: [] }, last: null,
         clock: { ms: [ms, ms], turnAt: this.now(), frozen: false, frozenUntil: null },
         reps: [{ h: E.hash(start), side: null, check: false }], quiet: 0,
@@ -248,15 +270,21 @@ function makeRoom(gameId, variant) {
         if (used >= c.ms[i]) { this.flag(i); return {}; }
         c.ms[i] = c.ms[i] - used + this.settings.incMs;
       }
-      const text = notate(pos, { from, to });
-      const piece = pos.board[from];
-      const r = E.makeMove(pos, { from, to });
+      // Cờ úp: quân úp đi thì lật ra quân thật (phòng giữ g.hidden, engine không biết); ăn quân úp thì lấy quân thật
+      const rev = pos.down.has(from) ? g.hidden[from] : null;
+      const capDown = pos.down.has(to);
+      const capTrue = capDown ? g.hidden[to] : pos.board[to] || null;
+      if (g.hidden) { delete g.hidden[from]; delete g.hidden[to]; }
+      const text = notate(pos, { from, to }, rev);
+      const piece = rev || pos.board[from];
+      const r = E.makeMove(pos, { from, to }, rev);
       g.pos = fromEngine(r.pos);
       g.moves.push([from, to, text]);
       g.last = { from, to };
       const mover = this.sideOfSeat(i);
-      if (r.captured) {
-        g.caps[E.sideOf(r.captured)].push(r.captured);
+      if (capTrue || rev) {
+        // ăn quân hoặc lật quân: đếm lại 120 lượt, xoá danh sách lặp thế
+        if (capTrue) g.caps[E.sideOf(capTrue)].push(capDown ? '?' + capTrue : capTrue);
         g.quiet = 0;
         g.reps = [{ h: E.hash(r.pos), side: null, check: false }];
       } else {
@@ -265,7 +293,7 @@ function makeRoom(gameId, variant) {
       }
       if (g.offer && (g.offer.kind === 'undo' || g.offer.by === i)) g.offer = null;
       c.turnAt = c.frozen ? null : now;
-      this.emit('move', { from, to, piece, cap: r.captured || null, text, check: r.check, ms: c.ms.slice() });
+      this.emit('move', { from, to, piece, rev: rev || null, cap: capTrue, capDown, text, check: r.check, ms: c.ms.slice() });
       this.log = `${this.players[i].name}: ${text}${r.check ? ' · chiếu!' : ''}`;
       if (this.afterMove(r)) return {};
       this.schedule();
@@ -279,7 +307,7 @@ function makeRoom(gameId, variant) {
       const rep = this.repetition();
       if (rep) { this.finish(rep.winner, rep.reason); return true; }
       if (g.quiet >= C.QUIET_PLIES) { this.finish(-1, 'nocapture'); return true; }
-      if (r.captured && !E.hasAttackers(pos, 'r') && !E.hasAttackers(pos, 'b')) { this.finish(-1, 'material'); return true; }
+      if (!E.hasAttackers(pos, 'r') && !E.hasAttackers(pos, 'b')) { this.finish(-1, 'material'); return true; }
       return false;
     }
     // Thế cờ (bàn + bên tới lượt) xuất hiện lần thứ 3: xét các nước giữa lần thứ 2 và thứ 3. Một bên nước nào cũng chiếu,
@@ -420,7 +448,7 @@ function makeRoom(gameId, variant) {
             if (msg.settings && msg.settings.botChat !== undefined) this.settings.botChat = !!msg.settings.botChat;
             return {};
           }
-          this.settings = normalizeSettings(msg.settings, this.settings);
+          this.settings = normalizeSettings(msg.settings, this.settings, this.variant);
           return {};
         }
         case 'start': {
@@ -488,7 +516,7 @@ function makeRoom(gameId, variant) {
     static restore(s, deps) {
       const r = new Room(s.code, deps);
       r.baseRestore(s);
-      r.settings = normalizeSettings(s.settings);
+      r.settings = normalizeSettings(s.settings, null, variant);
       r.g = s.g || null;
       r.lastRed = s.lastRed === undefined ? null : s.lastRed;
       if (r.g && r.phase === 'play') {
@@ -503,11 +531,46 @@ function makeRoom(gameId, variant) {
     /* ---------- dữ liệu gửi trình duyệt ---------- */
     boardString(i, role) {
       const g = this.g;
+      const over = this.phase === 'over' && g.result;   // hết ván mở toàn bộ
       return g.pos.board.map((p, sq) => {
         if (!p) return '.';
-        if (g.pos.down.includes(sq)) return E.sideOf(p) === 'r' ? 'X' : 'x';
+        if (g.pos.down.includes(sq)) return over && g.hidden ? g.hidden[sq] : E.sideOf(p) === 'r' ? 'X' : 'x';
         return p;
       }).join('');
+    }
+    // khay quân bị ăn của bên side, theo người xem i: quân úp bị ăn hiện "?" (X / x), trừ với bên đã ăn và khi hết ván
+    capsFor(i, side) {
+      const g = this.g, over = this.phase === 'over' && g.result;
+      const eater = this.seatOfSide(side === 'r' ? 'b' : 'r');
+      return g.caps[side].map(q => (q[0] !== '?' || over || i === eater ? capReal(q) : side === 'r' ? 'X' : 'x')).join('');
+    }
+    // Sự kiện gửi đi cũng phải che quân úp bị ăn (BaseRoom gửi mọi sự kiện cho cả phòng).
+    // broadcast() gọi eventsFor(-1) cho người xem mà không truyền role: i < 0 là người xem.
+    eventsFor(i, role) {
+      const evs = super.eventsFor(i, role);
+      if (role === 'spec') i = -1;
+      return evs.map(e => {
+        if (e.type !== 'move' || !e.capDown) return e;
+        const eater = this.g && this.g.id ? this.seatOfSide(E.sideOf(e.cap) === 'r' ? 'b' : 'r') : -2;
+        if (i >= 0 && i === eater) return e;
+        return Object.assign({}, e, { cap: E.sideOf(e.cap) === 'r' ? 'X' : 'x' });
+      });
+    }
+    // Giá trị quân úp cho máy ngồi ghế k: trung bình các quân chưa lộ của mỗi bên, chỉ theo những gì ghế đó biết
+    // (quân đã lật, quân ngửa bị ăn, quân úp mà chính ghế đó ăn). Không bao giờ đọc g.hidden.
+    downValues(k) {
+      const g = this.g, out = {};
+      for (const side of ['r', 'b']) {
+        const pool = Object.assign({}, POOL);
+        const take = t => { if (pool[t] > 0) pool[t]--; };
+        g.pos.board.forEach((p, sq) => { if (p && E.sideOf(p) === side && !g.pos.down.includes(sq) && E.typeOf(p) !== 'K') take(E.typeOf(p)); });
+        const eater = this.seatOfSide(side === 'r' ? 'b' : 'r');
+        for (const q of g.caps[side]) if (q[0] !== '?' || k === eater) take(E.typeOf(capReal(q)));
+        let n = 0, sum = 0;
+        for (const t of Object.keys(pool)) { n += pool[t]; sum += pool[t] * AVG_VAL[t]; }
+        out[side] = n ? Math.round(sum / n) : 300;
+      }
+      return out;
     }
     view(i, role = 'player') {
       const spec = role === 'spec';
@@ -530,7 +593,8 @@ function makeRoom(gameId, variant) {
           clock: this.clockLeft(),
           legal: mine ? E.legalMoves(pos).map(m => [m.from, m.to]) : [],
           moves: g.moves.map(m => m.slice()),
-          caps: { r: g.caps.r.join(''), b: g.caps.b.join('') },
+          caps: { r: this.capsFor(i, 'r'), b: this.capsFor(i, 'b') },
+          down: g.pos.down.slice(),
           offer: g.offer ? { kind: g.offer.kind, by: g.offer.by } : null,
           drawLeft: g.drawLeft.slice(), undoLeft: g.undoLeft.slice(),
           away: this.players.map((_, k) => Math.floor(this.away(k) / 1000)),
@@ -544,4 +608,4 @@ function makeRoom(gameId, variant) {
   return Room;
 }
 
-module.exports = { makeRoom, normalizeSettings, DEFAULT_SETTINGS, REASON_TEXT, PIECE_NAME, LEVEL_TEXT, toEngine, fromEngine };
+module.exports = { makeRoom, shuffleHidden, normalizeSettings, DEFAULT_SETTINGS, REASON_TEXT, PIECE_NAME, LEVEL_TEXT, toEngine, fromEngine };

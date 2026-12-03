@@ -1,4 +1,4 @@
-/* Cờ tướng (và Cờ úp ở bản 3.13) — giao diện phía trình duyệt. Dùng các hàm nền tảng trong core/app.js (h, $, act, toast, show, S…).
+/* Cờ tướng và Cờ úp (từ bản 3.13) — giao diện phía trình duyệt. Dùng các hàm nền tảng trong core/app.js (h, $, act, toast, show, S…).
    Trình duyệt không có engine: máy chủ gửi sẵn bàn cờ (chuỗi 90 ký tự), nước hợp lệ cho người tới lượt và chữ ký hiệu.
    Bàn vẽ bằng SVG dựng qua DOM (CSP cấm script nội tuyến). Người chơi luôn thấy quân mình ở dưới; người xem thấy Đỏ ở dưới. */
 'use strict';
@@ -19,6 +19,8 @@ const CT = (() => {
   let sel = -1, clockBase = null, ticker = null, lastGameId = null, lastPly = -1, warnUntil = 0;
 
   const isRed = p => p === p.toUpperCase();
+  const isCt = id => id === 'cotuong' || id === 'coup';
+  let flipAt = null;
   const label = p => (p === 'X' || p === 'x' ? '?' : glyph === 'han' ? HAN[p] : VIET[p.toUpperCase()]);
   const mySeat = () => (S && S.role !== 'spec' ? S.you : -1);
   const mySide = () => (S && S.g && mySeat() >= 0 ? (mySeat() === S.g.red ? 'r' : 'b') : null);
@@ -57,6 +59,7 @@ const CT = (() => {
   function sounds(evs, prev) {
     for (const e of evs) {
       if (e.type === 'move') {
+        if (e.rev) flipAt = { sq: e.to, until: Date.now() + 700 };   // Cờ úp: quân vừa lật
         Sound.play(e.cap ? 'play_big' : 'place');
         if (e.check) { vibrate(60); }
       } else if (e.type === 'start') Sound.play('start');
@@ -73,14 +76,18 @@ const CT = (() => {
 
   /* ---------- vẽ ---------- */
   function render() {
-    if (!S || !GAMES[S.game] || GAMES[S.game] !== GAMES.cotuong) return;
-    $('ctTitle').textContent = 'Cờ tướng · ' + S.code;
+    if (!S || !isCt(S.game)) return;
+    $('ctTitle').textContent = GAMES[S.game].name + ' · ' + S.code;
     $('btCtGlyph').textContent = glyph === 'han' ? '漢' : 'Vi';
     const lobby = S.phase === 'lobby' || !S.g;
     $('ctLobby').hidden = !lobby;
     $('ctGame').hidden = lobby;
     if (lobby) return renderLobby();
-    renderBoard($('ctBoard'), S.g.board, { flip: flip(), last: S.g.last, check: S.g.check ? S.g.turn : null, legal: S.g.legal, sel });
+    renderBoard($('ctBoard'), S.g.board, {
+      flip: flip(), last: S.g.last, check: S.g.check ? S.g.turn : null, legal: S.g.legal, sel,
+      flipSq: flipAt && Date.now() < flipAt.until ? flipAt.sq : -1,
+      wasDown: S.phase === 'over' ? S.g.down || [] : [],   // hết ván: quân còn úp được mở, viền đứt
+    });
     renderPlayers();
     renderStatus();
     renderMoves($('ctMoves'), S.g.moves, S.g.moves.length - 1);
@@ -179,7 +186,7 @@ const CT = (() => {
       if (p === '.') continue;
       const [x, y] = xy(s);
       const red = isRed(p);
-      const gEl = svg('g', { class: 'ct-pc ' + (red ? 'red' : 'blk') + (p === 'X' || p === 'x' ? ' down' : '') + (s === opt.sel ? ' sel' : '') + (opt.check && (p === 'K' || p === 'k') && (red ? 'r' : 'b') === opt.check ? ' check' : '') + (targets.includes(s) ? ' target' : '') }, root);
+      const gEl = svg('g', { class: 'ct-pc ' + (red ? 'red' : 'blk') + (p === 'X' || p === 'x' ? ' down' : '') + (s === opt.flipSq ? ' flip' : '') + (opt.wasDown && opt.wasDown.includes(s) ? ' was-down' : '') + (s === opt.sel ? ' sel' : '') + (opt.check && (p === 'K' || p === 'k') && (red ? 'r' : 'b') === opt.check ? ' check' : '') + (targets.includes(s) ? ' target' : '') }, root);
       svg('circle', { cx: x, cy: y, r: R, class: 'ct-disc' }, gEl);
       svg('circle', { cx: x, cy: y, r: R - 3.5, class: 'ct-ring' }, gEl);
       const t = svg('text', { x, y: y + (glyph === 'han' ? 6.5 : 5), class: 'ct-glyph' + (glyph === 'han' ? ' han' : '') }, gEl);
@@ -367,17 +374,19 @@ const CT = (() => {
 
   /* ---------- xem lại ---------- */
   const START = 'rnbakabnr..........c.....c.p.p.p.p.p..................P.P.P.P.P.C.....C..........RNBAKABNR';
+  // Cờ úp: mọi quân trừ Tướng úp ở ô xuất phát
+  const START_UP = START.replace(/[abnrcp]/g, 'x').replace(/[ABNRCP]/g, 'X');
   const Rp = {
     data: null, frames: [], i: 0,
     build(rp) {
       // dựng lại bàn cờ sau từng nước từ các sự kiện đã lưu (có cả đi lại)
-      let board = START.split(''), stack = [];
+      let board = (rp.variant === 'up' ? START_UP : START).split(''), stack = [];
       const frames = [{ board: board.join(''), last: null, text: 'Thế cờ ban đầu', moves: [] }];
       let moves = [];
       for (const e of rp.events) {
         if (e.type === 'move') {
           stack.push({ board: board.slice(), moves: moves.slice() });
-          board[e.to] = board[e.from]; board[e.from] = '.';
+          board[e.to] = e.rev || board[e.from]; board[e.from] = '.';   // quân úp lật ra quân thật
           moves = moves.concat([[e.from, e.to, e.text]]);
           frames.push({ board: board.join(''), last: { from: e.from, to: e.to }, text: e.text + (e.check ? ' · chiếu!' : ''), moves, check: e.check });
         } else if (e.type === 'undo') {
@@ -431,36 +440,56 @@ const CT = (() => {
   return { onState, leave, render, openReplay, renderStats };
 })();
 
+// form tạo phòng của Cờ tướng (#ctForm, tiền tố fCt) và Cờ úp (#coForm, tiền tố fCo, không có xin đi lại)
+function ctForm(el, pre, undo) {
+  const id = k => pre + k;
+  return {
+    el,
+    load(s) {
+      // sửa cài đặt phòng đang ở thì không đổi đối thủ (thêm / mời máy ra ở phòng chờ)
+      $(id('OppRow')).hidden = editMode;
+      setSeg(id('Opp'), s.vsBot && s.botLevel ? s.botLevel : 'human');
+      $(id('BotChat')).checked = s.botChat !== undefined ? !!s.botChat : true;
+      setSeg(id('Base'), s.baseMs || 600000);
+      setSeg(id('Inc'), s.incMs !== undefined ? s.incMs : 5000);
+      if (undo) $(id('Undo')).checked = s.allowUndo !== undefined ? s.allowUndo : true;
+      $(id('Private')).checked = !!s.private;
+    },
+    read() {
+      const opp = segVal(id('Opp')), bot = opp !== 'human';
+      const s = { baseMs: +segVal(id('Base')), incMs: +segVal(id('Inc')), allowUndo: undo ? $(id('Undo')).checked : false, private: $(id('Private')).checked, botChat: $(id('BotChat')).checked, vsBot: bot };
+      if (bot) s.botLevel = opp;
+      return s;
+    },
+  };
+}
+const ctHistoryRow = g => {
+  const cls = g.outcome === 'win' ? 'p' : g.outcome === 'loss' ? 'n' : '';
+  return { title: g.title + (g.void ? ' · không tính' : ''), right: h('div', 'dl ' + cls, g.outcome === 'win' ? 'Thắng' : g.outcome === 'loss' ? 'Thua' : 'Hòa') };
+};
+
 GAMES.cotuong = {
   name: 'Cờ tướng', icon: '♟️', sub: '2 người · có đồng hồ',
   screen: () => 'sCotuong',
   leaveConfirm: 'Rời phòng giữa ván là đầu hàng. Rời phòng?',
   phaseText: { play: 'Đang chơi' },
-  form: {
-    el: 'ctForm',
-    load(s) {
-      // sửa cài đặt phòng đang ở thì không đổi đối thủ (thêm / mời máy ra ở phòng chờ)
-      $('ctOppRow').hidden = editMode;
-      setSeg('fCtOpp', s.vsBot && s.botLevel ? s.botLevel : 'human');
-      $('fCtBotChat').checked = s.botChat !== undefined ? !!s.botChat : true;
-      setSeg('fCtBase', s.baseMs || 600000);
-      setSeg('fCtInc', s.incMs !== undefined ? s.incMs : 5000);
-      $('fCtUndo').checked = s.allowUndo !== undefined ? s.allowUndo : true;
-      $('fCtPrivate').checked = !!s.private;
-    },
-    read() {
-      const opp = segVal('fCtOpp'), bot = opp !== 'human';
-      const s = { baseMs: +segVal('fCtBase'), incMs: +segVal('fCtInc'), allowUndo: $('fCtUndo').checked, private: $('fCtPrivate').checked, botChat: $('fCtBotChat').checked, vsBot: bot };
-      if (bot) s.botLevel = opp;
-      return s;
-    },
-  },
+  form: ctForm('ctForm', 'fCt', true),
   onState: CT.onState,
   leave: CT.leave,
-  historyRow: g => {
-    const cls = g.outcome === 'win' ? 'p' : g.outcome === 'loss' ? 'n' : '';
-    return { title: g.title + (g.void ? ' · không tính' : ''), right: h('div', 'dl ' + cls, g.outcome === 'win' ? 'Thắng' : g.outcome === 'loss' ? 'Thua' : 'Hòa') };
-  },
+  historyRow: ctHistoryRow,
+  openReplay: id => CT.openReplay(id),
+  renderStats: (box, s) => CT.renderStats(box, s),
+};
+
+GAMES.coup = {
+  name: 'Cờ úp', icon: '🀫', sub: 'Quân úp xáo ngẫu nhiên, lật khi đi',
+  screen: () => 'sCotuong',
+  leaveConfirm: 'Rời phòng giữa ván là đầu hàng. Rời phòng?',
+  phaseText: { play: 'Đang chơi' },
+  form: ctForm('coForm', 'fCo', false),
+  onState: CT.onState,
+  leave: CT.leave,
+  historyRow: ctHistoryRow,
   openReplay: id => CT.openReplay(id),
   renderStats: (box, s) => CT.renderStats(box, s),
 };

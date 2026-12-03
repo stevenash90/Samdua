@@ -65,14 +65,14 @@ function pump() {
   }, busy.opts.timeMs + 5000);
   if (busy.guard.unref) busy.guard.unref();
   const pos = busy.pos;
-  worker.postMessage({ id: busy.id, pos: { board: pos.board, turn: pos.turn, down: [...(pos.down || [])] }, opts: busy.opts });
+  worker.postMessage({ id: busy.id, pos: { board: pos.board, turn: pos.turn, down: [...(pos.down || [])], coup: !!pos.coup }, opts: busy.opts });
 }
 
 // Tìm nước cho máy. pos: thế cờ của engine; level: 'easy' | 'medium' | 'hard'; extra: { seen, timeMs }.
 // Trả Promise<{ from, to, … } | null>.
 function think(pos, level, extra = {}) {
   const L = C.AI_LEVELS[level] || C.AI_LEVELS.medium;
-  const opts = Object.assign({}, L, { seen: extra.seen || {}, timeMs: Math.min(C.AI_MAX_MS, extra.timeMs || C.AI_MAX_MS) });
+  const opts = Object.assign({}, L, { seen: extra.seen || {}, downVal: extra.downVal || null, timeMs: Math.min(C.AI_MAX_MS, extra.timeMs || C.AI_MAX_MS) });
   if (process.env.CT_AI_SYNC === '1') {
     const t0 = Date.now();
     try {

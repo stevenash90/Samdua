@@ -468,6 +468,71 @@ test('Cờ tướng chơi với máy: tạo phòng là vào ván, máy (qua work
   await v.close();
 });
 
+test('Cờ úp: hai người chơi và một người xem; tin nhắn WebSocket không lộ quân úp; hết ván mở toàn bộ; lịch sử riêng', async () => {
+  const U1 = 'e2e-token-U1U1U1U1U1U1U1', U2 = 'e2e-token-U2U2U2U2U2U2U2', W = 'e2e-token-WWWWWWWWWWWWWW';
+  const { code } = await api({ a: 'create', token: U1, name: 'Uyên', av: '🦄', game: 'coup', settings: { allowUndo: true, private: true } });
+  assert.ok(code);
+  assert.ok((await api({ a: 'join', token: U2, name: 'Út', av: '🐣', room: code })).code);
+  assert.ok((await api({ a: 'watch', token: W, name: 'Hóng', av: '👀', room: code })).code);
+  const u1 = new Client(U1, 'u1'), u2 = new Client(U2, 'u2'), w = new Client(W, 'w');
+  // ghi lại mọi tin nhắn thô người xem nhận được
+  const raw = [];
+  await u1.connect(code); await u2.connect(code); await w.connect(code);
+  w.ws.on('message', b => raw.push(String(b)));
+  assert.strictEqual(u1.S.game, 'coup');
+  assert.strictEqual(u1.S.settings.allowUndo, false, 'Cờ úp không có xin đi lại');
+  assert.ok(!(await u1.act('start')).err);
+  await u1.until(s => s.phase === 'play');
+  assert.strictEqual((u1.S.g.board.match(/[Xx]/g) || []).length, 30, '30 quân úp');
+  // chơi tới khi có một quân úp bị ăn (ưu tiên nước ăn quân úp), tối đa 80 lượt
+  let capDownAt = -1;
+  const whoMoves = () => [u1, u2].find(c => c.S.phase === 'play' && c.S.g && c.S.g.legal.length);
+  // đi ít nhất 4 lượt để ván không bị coi là ván hủy
+  for (let k = 0; k < 80 && (capDownAt < 0 || w.S.g.ply < 4); k++) {
+    for (let t = 0; t < 100 && !whoMoves() && u1.S.phase === 'play'; t++) await sleep(20);
+    const mover = whoMoves();
+    if (!mover) break;
+    const g = mover.S.g;
+    const capDown = g.legal.filter(([, to]) => 'Xx'.includes(g.board[to]));
+    const [from, to] = capDown.length && capDownAt < 0 ? capDown[0] : g.legal[k % g.legal.length];
+    const ply = g.ply;
+    assert.ok(!(await mover.act('move', { from, to })).err);
+    if (capDown.length && capDownAt < 0) capDownAt = ply + 1;
+    await w.until(s => s.g.ply === ply + 1 || s.phase !== 'play');
+  }
+  assert.ok(capDownAt > 0, 'có quân úp bị ăn');
+  await sleep(200);
+  // người xem: mọi sự kiện ăn quân úp đều chỉ thấy X / x; không có trường hidden; trong khay có ?
+  const moves = raw.map(m => JSON.parse(m)).filter(m => m.t === 'state').flatMap(m => m.ev || []).filter(e => e.type === 'move');
+  assert.ok(moves.length > 0);
+  for (const e of moves) if (e.capDown) assert.ok('Xx'.includes(e.cap), 'người xem không thấy quân úp bị ăn');
+  assert.ok(raw.every(m => !m.includes('hidden')));
+  assert.ok(/[Xx]/.test(w.S.g.caps.r + w.S.g.caps.b));
+  // bên ăn thấy quân thật, bên mất thấy ?
+  const capEv = c => c.events.filter(e => e.type === 'move' && e.capDown);
+  const eaterSees = [u1, u2].map(c => capEv(c).some(e => !'Xx'.includes(e.cap)));
+  assert.strictEqual(eaterSees.filter(Boolean).length, 1, 'chỉ một bên (bên ăn) thấy quân thật');
+  // lật quân: ký hiệu có quân lật ra
+  assert.ok(w.S.g.moves.some(m => / → /.test(m[2])));
+  // hết ván mở toàn bộ
+  if (w.S.phase === 'play') assert.ok(!(await u1.act('resign')).err);
+  await w.until(s => s.phase === 'over');
+  assert.ok(!/[Xx]/.test(w.S.g.board + w.S.g.caps.r + w.S.g.caps.b), 'hết ván mở toàn bộ');
+  await sleep(300);
+  const hist = await api({ a: 'history', token: U2 });
+  const row = hist.games.find(g => g.game === 'coup');
+  assert.ok(row, 'ván Cờ úp có trong lịch sử');
+  const stU = await api({ a: 'stats', token: U2, game: 'coup' });
+  assert.strictEqual(stU.stats.games, 1, JSON.stringify({ stU, row }));
+  assert.strictEqual((await api({ a: 'stats', token: U2, game: 'cotuong' })).stats.games, 0, 'thống kê tách riêng');
+  const rp = await api({ a: 'replay', token: U1, game: row.id });
+  assert.strictEqual(rp.replay.variant, 'up');
+  assert.ok(rp.replay.events.some(e => e.type === 'move' && e.rev), 'xem lại có quân lật');
+  u1.act('leave'); u2.act('leave'); w.act('leave');
+  await sleep(200);
+  await u1.close(); await u2.close(); await w.close();
+});
+
 test('health check: công khai chỉ có trạng thái, chi tiết cần khoá (F-11)', async () => {
   const h = await (await fetch(BASE + '/health')).json();
   assert.strictEqual(h.ok, true);
