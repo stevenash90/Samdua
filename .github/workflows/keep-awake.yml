@@ -1,0 +1,31 @@
+# Đánh thức app trên Render vào đầu mỗi khung giờ thức (giờ Việt Nam).
+# Khi app đã thức, chính máy chủ tự ping /healthz mỗi 10 phút đến hết khung (src/platform/keep-awake.js).
+#   07:00 T7, CN  → cron '0 0 * * 6,0'  (00:00 UTC)
+#   11:00 mỗi ngày → cron '0 4 * * *'   (04:00 UTC)
+#   19:00 mỗi ngày → cron '0 12 * * *'  (12:00 UTC)
+# Đổi địa chỉ app: GitHub repo → Settings → Secrets and variables → Actions → Variables → APP_URL.
+# Lưu ý: GitHub có thể chạy cron trễ vài phút đến vài chục phút lúc đông.
+name: Đánh thức app
+
+on:
+  schedule:
+    - cron: '0 0 * * 6,0'
+    - cron: '0 4 * * *'
+    - cron: '0 12 * * *'
+  workflow_dispatch: {}
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Gọi /healthz
+        env:
+          APP_URL: ${{ vars.APP_URL || 'https://samdua-1.onrender.com' }}
+        run: |
+          # Render free mất khoảng 30–60 giây để khởi động lại, nên thử lại vài lần
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS --max-time 90 "${APP_URL%/}/healthz"; then echo; echo "App đã thức"; exit 0; fi
+            echo "Lần $i chưa được, thử lại sau 20 giây"; sleep 20
+          done
+          echo "Không đánh thức được app"; exit 1

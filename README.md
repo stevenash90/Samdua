@@ -64,7 +64,8 @@ Game bài Sâm Lốc online chơi theo phòng, 2–5 người. Mỗi người d�
 
 - `.github/workflows/backup.yml` chạy 02:00 mỗi ngày, xuất toàn bộ database, **mã hoá** rồi lưu 30 ngày ở GitHub → Actions → Artifacts. Cần 2 secret của repo: `DATABASE_URL`, `BACKUP_PASSWORD`. Chạy tay: Actions → "Sao lưu database" → Run workflow.
 - Render → Settings → **Health Check Path** = `/health` (máy chủ trả 503 khi DB lỗi, Render tự khởi động lại và báo email).
-- Cảnh báo khi web sập: tạo monitor miễn phí trên UptimeRobot trỏ vào `https://samdua-1.onrender.com/health` (5 phút/lần, báo email). Monitor này cũng giữ cho Render không ngủ.
+- Cảnh báo khi web sập: tạo monitor miễn phí trên UptimeRobot trỏ vào `https://samdua-1.onrender.com/health` (5 phút/lần, báo email). Lưu ý: monitor 5 phút/lần sẽ giữ app thức cả ngày, làm lịch ngủ bên dưới mất tác dụng.
+- **Giữ app thức theo khung giờ (v3.14.1)**: Render free ngủ sau 15 phút không có request. App chỉ thức (giờ VN) 11:00–13:00 và 19:00–23:00 mỗi ngày, Thứ Bảy/Chủ Nhật 07:00–23:00. Trong khung, máy chủ tự gọi `RENDER_EXTERNAL_URL/healthz` mỗi 10 phút (`src/platform/keep-awake.js`, tắt bằng `KEEP_AWAKE=0`); ngoài khung thì để ngủ. `.github/workflows/keep-awake.yml` gọi `/healthz` vào đầu mỗi khung để đánh thức (đổi địa chỉ app bằng biến repo `APP_URL`). `/healthz` nhẹ, không chạm DB, luôn trả 200.
 - **Mật khẩu sao lưu**: repo đang công khai nên ai có tài khoản GitHub cũng tải được file sao lưu đã mã hoá. Đặt `BACKUP_PASSWORD` là chuỗi ngẫu nhiên **≥ 24 ký tự** (không dùng mật khẩu dễ đoán), hoặc chuyển repo sang Private.
 
 ## Bảo mật (v3.7)

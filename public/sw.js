@@ -5,7 +5,7 @@
  * - CSS/JS có ?v=…, ảnh, icon, âm thanh: lấy bản đã lưu trước (tên file đổi theo phiên bản nên không cũ).
  * Đổi VERSION ở đây mỗi lần lên phiên bản (cùng package.json và APP_VERSION trong core/app.js). */
 'use strict';
-const VERSION = '3.14.0';
+const VERSION = '3.14.1';
 const STATIC = 'samdua-static-' + VERSION;   // bộ cài sẵn, xoá khi lên bản mới
 const MEDIA = 'samdua-media-v1';              // ảnh và âm thanh nạp dần, giữ qua các bản
 const MEDIA_MAX = 400;

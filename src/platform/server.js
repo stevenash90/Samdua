@@ -22,6 +22,7 @@ const NEWS_ON = process.env.BOT_NEWS !== '0';
 if (NEWS_ON) News.start(log);   // tải tin lúc máy chủ thức dậy, rồi định kỳ
 const rooms = new Map();
 const { clientIp, ipSources } = require('./client-ip');
+const { startKeepAwake } = require('./keep-awake');
 const started = Date.now();
 let ready = false;
 
@@ -370,7 +371,12 @@ function handleHttp(req, res) {
   let u;
   // "//" hoặc URL lạ làm new URL() ném lỗi và từng làm sập cả máy chủ (F-01): trả 400
   try { u = new URL(req.url, 'http://x'); } catch (e) { return sendPlain(res, 400, 'Đường dẫn không hợp lệ'); }
-  if (u.pathname === '/health' || u.pathname === '/healthz') {
+  // /healthz: nhẹ, không chạm DB, luôn 200. Dùng để giữ app thức trên Render (xem keep-awake.js).
+  if (u.pathname === '/healthz') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(req.method === 'HEAD' ? undefined : 'ok');
+  }
+  if (u.pathname === '/health') {
     // Công khai chỉ trả trạng thái (F-11). Chi tiết (biến TURN, nguồn IP, lỗi DB, số phòng) cần /health?key=<HEALTH_KEY>.
     const detail = !!C.HEALTH_KEY && u.searchParams.get('key') === C.HEALTH_KEY;
     const body = {
@@ -470,7 +476,10 @@ async function boot() {
   log(`Sâm Dứa ${VERSION} | games=${Games.list().map(g => g.id).join(',')} | storage=${store.kind} | rooms restored=${rooms.size}`);
 }
 
-server.listen(C.PORT, () => log(`Đang chạy: http://localhost:${C.PORT}`));
+server.listen(C.PORT, () => {
+  log(`Đang chạy: http://localhost:${C.PORT}`);
+  if (process.env.KEEP_AWAKE !== '0') startKeepAwake({ log });
+});
 boot().catch(e => { log('BOOT FAILED', e); process.exit(1); });
 
 async function shutdown(sig) {
