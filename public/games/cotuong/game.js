@@ -61,7 +61,7 @@ const CT = (() => {
       if (e.type === 'move') {
         if (e.rev) flipAt = { sq: e.to, until: Date.now() + 700 };   // Cờ úp: quân vừa lật
         Sound.play(e.cap ? 'play_big' : 'place');
-        if (e.check) { vibrate(60); }
+        if (e.check) { vibrate(60); callCheck(); }
       } else if (e.type === 'start') Sound.play('start');
       else if (e.type === 'warn') { warnUntil = Date.now() + 6000; Sound.play('warn5'); }
       else if (e.type === 'offer' && e.by !== mySeat()) Sound.play('notify');
@@ -73,6 +73,36 @@ const CT = (() => {
     const g = S.g;
     if (g && S.phase === 'play' && g.legal.length && !(prev && prev.g && prev.g.legal && prev.g.legal.length)) Sound.play('myturn');
   }
+
+  /* ---------- hô "將軍" (jiāngjūn) khi chiếu: giọng đọc tiếng Trung có sẵn trong máy, không cần file ---------- */
+  let callOn = pref('ct_call', '1') === '1';
+  const tts = window.speechSynthesis;
+  function zhVoice() {
+    const vs = tts.getVoices();
+    return vs.find(v => /^zh[-_]CN/i.test(v.lang)) || vs.find(v => /^(zh|cmn)/i.test(v.lang)) || null;
+  }
+  function callCheck() { try { sayCheck(); } catch (x) { /* giọng đọc không được làm hỏng game */ } }
+  function sayCheck() {
+    if (!callOn || !tts || typeof settings === 'undefined' || settings.mute || !S || !S.g) return;
+    const seat = seatOfSide(S.g.turn === 'r' ? 'b' : 'r');   // vừa đi xong thì tới lượt bên kia: người chiếu là bên còn lại
+    const v = zhVoice();
+    if (!v && tts.getVoices().length) return;   // máy không có giọng tiếng Trung: thà im còn hơn đọc sai tiếng
+    const p = S.players[seat];
+    const u = new SpeechSynthesisUtterance(v && /TW|HK|Hant/i.test(v.lang) ? '將軍！' : '将军！');
+    u.lang = v ? v.lang : 'zh-CN';
+    if (v) u.voice = v;
+    u.rate = 1.05;
+    u.pitch = p && p.gender === 'nu' ? 1.35 : 0.8;   // người chiếu là nữ thì giọng cao, nam thì trầm
+    u.volume = Math.min(1, ((settings.master ?? 80) / 100) * ((settings.sfx ?? 85) / 100) * 1.2);
+    setTimeout(() => { try { tts.cancel(); tts.speak(u); } catch (x) {} }, 120);   // sau tiếng đặt quân
+  }
+  if (tts) {
+    try { tts.getVoices(); tts.onvoiceschanged = () => tts.getVoices(); } catch (x) {}
+    // iPhone chỉ cho đọc sau khi người dùng chạm: mồi một câu rỗng ở lần chạm đầu
+    const prime = () => { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; tts.speak(u); } catch (x) {} document.removeEventListener('pointerdown', prime, true); };
+    document.addEventListener('pointerdown', prime, true);
+  }
+  function toggleCall() { callOn = !callOn; setPref('ct_call', callOn ? '1' : '0'); toast(callOn ? '📢 Bật hô "將軍" khi chiếu' : '📢 Tắt hô "將軍" khi chiếu'); if (callOn) callCheck(); }
 
   /* ---------- vẽ ---------- */
   function render() {
@@ -108,6 +138,7 @@ const CT = (() => {
     for (let k = 0; k < 2; k++) {
       const p = S.players[k];
       const c = h('div', 'ct-seat' + (p ? '' : ' empty') + (k === S.you && S.role !== 'spec' ? ' me' : ''));
+      c.dataset.seat = k;
       if (p) {
         c.append(h('span', 'ct-av', p.av || '🙂'), h('b', '', p.name));
         const tags = [];
@@ -225,7 +256,9 @@ const CT = (() => {
     const fill = (el, side) => {
       el.textContent = '';
       const k = seatOfSide(side), p = S.players[k];
-      el.className = 'ct-player ' + (side === 'r' ? 'red' : 'blk') + (S.phase === 'play' && g.turn === side ? ' turn' : '') + (k === me ? ' me' : '');
+      const vc = ['invoice', 'talking'].filter(c => el.classList.contains(c) && +el.dataset.seat === k);   // giữ viền voice tới lần Voice vẽ lại
+      el.className = 'ct-player ' + (side === 'r' ? 'red' : 'blk') + (S.phase === 'play' && g.turn === side ? ' turn' : '') + (k === me ? ' me' : '') + (vc.length ? ' ' + vc.join(' ') : '');
+      el.dataset.seat = k;   // voice chat: sáng viền người đang nói
       const who = h('div', 'who');
       who.append(h('span', 'ct-av', p ? p.av || '🙂' : '🪑'));
       const nm = h('div', 'ct-nm');
@@ -356,6 +389,7 @@ const CT = (() => {
     if (S && S.you === S.host && S.role !== 'spec' && S.players.some(p => p.bot)) {
       btn(S.settings.botChat ? '🔇 Tắt máy nói chuyện' : '💬 Bật máy nói chuyện', '', () => act('settings', { settings: { botChat: !S.settings.botChat } }));
     }
+    if (tts) btn(callOn ? '📢 Tắt hô "將軍" khi chiếu' : '📢 Bật hô "將軍" khi chiếu', '', toggleCall);
     btn(glyph === 'han' ? 'Đổi sang chữ Việt (Tg, S, T, X, P, M, B)' : 'Đổi sang chữ Hán (帥 將 車 馬…)', '', toggleGlyph);
     btn('Rời phòng', '', () => leaveRoom());
     $('ctMenu').classList.add('on');
