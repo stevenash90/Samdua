@@ -733,13 +733,19 @@ body:has(#sMasoi.on) .vb{width:38px;height:38px;font-size:17px}
 body:has(#sMasoi.on) .vb.vn{margin:0;width:26px;height:26px}
 body:has(#sMasoi.on) .vlist{top:auto;left:auto;right:54px;bottom:calc(var(--sab,0px) + 74px)}
 body:has(#sMasoi.on) .ms-chat .cb-list{padding-right:52px;min-height:96px}
+/* Cờ tướng, Cờ úp: cụm voice nằm ngang bên trái ô nhập chat, không che bàn cờ và đồng hồ */
+body:has(#sCotuong.on) .vbar{top:auto;left:max(16px,calc(50% - 264px));bottom:calc(var(--sab,0px) + 9px);flex-direction:row;align-items:center;gap:6px}
+body:has(#sCotuong.on) .vb{width:36px;height:36px;font-size:16px}
+body:has(#sCotuong.on) .vb.vn{margin:0;width:22px;height:22px;font-size:11px}
+body:has(#sCotuong.on) .vlist{top:auto;left:max(16px,calc(50% - 264px));bottom:calc(var(--sab,0px) + 56px)}
+body:has(#sCotuong.on) .ct-chat .cb-form{margin-left:110px}
 @media (orientation:landscape) and (max-height:560px){
   .vbar{top:34vh;flex-direction:column;gap:6px}
   .vb{width:36px;height:36px;font-size:16px}
   .vb.vn{margin-left:4px}
   .vlist{left:50px;top:34vh}
 }
-body:not(:has(#sLobby.on)):not(:has(#sGame.on)):not(:has(#sMasoi.on)) .vbar,body:not(:has(#sLobby.on)):not(:has(#sGame.on)):not(:has(#sMasoi.on)) .vlist{display:none!important}
+body:not(:has(#sLobby.on)):not(:has(#sGame.on)):not(:has(#sMasoi.on)):not(:has(#sCotuong.on)) .vbar,body:not(:has(#sLobby.on)):not(:has(#sGame.on)):not(:has(#sMasoi.on)):not(:has(#sCotuong.on)) .vlist{display:none!important}
 .vb[hidden]{display:none}
 .vb.mic.forced{opacity:.35;filter:grayscale(1)}
 .card-panel[hidden]{display:none}
