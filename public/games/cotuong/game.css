@@ -110,3 +110,9 @@ body.reduce .ct-pc.check .ct-disc{animation:none}
 @keyframes ctFlip{0%{transform:scaleX(1)}45%{transform:scaleX(0)}100%{transform:scaleX(1)}}
 .ct-pc.was-down .ct-ring{stroke-dasharray:4 3}
 @media (prefers-reduced-motion:reduce){.ct-pc.flip{animation:none}}
+
+/* voice chat: 🎧 cạnh người đang trong voice, viền xanh khi đang nói */
+.ct-player,.ct-seat{position:relative}
+.ct-player.invoice .ct-av::after,.ct-seat.invoice .ct-av::after{content:"🎧";position:absolute;font-size:12px;left:-8px;top:-6px;filter:drop-shadow(0 1px 1px #000)}
+.ct-player .ct-av,.ct-seat .ct-av{position:relative}
+.ct-player.talking,.ct-seat.talking{border-color:#3fd38a;box-shadow:0 0 0 2px #3fd38a88,0 0 14px 2px #3fd38a66;animation:talk .6s ease-in-out infinite alternate}
