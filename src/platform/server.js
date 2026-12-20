@@ -478,7 +478,8 @@ async function boot() {
 
 server.listen(C.PORT, () => {
   log(`Đang chạy: http://localhost:${C.PORT}`);
-  if (process.env.KEEP_AWAKE !== '0') startKeepAwake({ log });
+  // Tắt mặc định (20/12/2026): ít người chơi, để app ngủ cho đỡ tốn giờ Render free. Bật lại: KEEP_AWAKE=1
+  if (process.env.KEEP_AWAKE === '1') startKeepAwake({ log });
 });
 boot().catch(e => { log('BOOT FAILED', e); process.exit(1); });
 
